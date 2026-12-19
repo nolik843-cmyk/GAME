@@ -174,7 +174,7 @@ static func exposure(s,source,target) -> int:
 	return total
 
 static func use_magic(s,actor: int,incoming: Array,attack: bool):
-	if not s.spells or s.difficulty==0 or (s.difficulty==1 and randi()%6!=0):
+	if not s.spells or s.difficulty==0 or (s.difficulty==1 and s.ai_random.randi()%6!=0):
 		return
 	var candidate := {}
 	var best := 0.0

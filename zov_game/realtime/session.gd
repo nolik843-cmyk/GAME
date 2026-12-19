@@ -7,6 +7,8 @@ const NEUTRAL = 4
 const Magic = preload("res://realtime/rituals.gd")
 const Formation = preload("res://maps/formation.gd")
 var effects := []
+var opened := []
+var ai_random := RandomNumberGenerator.new()
 var spells := true
 var pace := 1.0
 var unlock := 1
@@ -42,6 +44,8 @@ func start(id: String, faction: int, level: int, rivals := [], upgrades := {}, c
 	legacy=options.get("legacy",false)
 	pace=options.get("pace",1.0)
 	unlock=options.get("unlock",1)
+	opened=Magic.unlocked(rules.rituals,unlock,options.get("opened",[]))
+	ai_random.randomize()
 	spells=options.get("spells",true)
 	effects.clear()
 	background = city.background

@@ -7,18 +7,37 @@ const PATH = "user://realtime_v1.save"
 static func save(game: Session, id: String, path := PATH) -> bool:
 	if game.result or game.actors.size() not in [2,3,4]:
 		return false
-	var f := FileAccess.open(path,FileAccess.WRITE)
+	var options := {
+		"pace":game.pace,"unlock":game.unlock,"opened":game.opened,
+		"spells":game.spells,"legacy":game.legacy,"effects":game.effects,
+		"bots":game.bots,"ai_state":game.ai_random.state
+	}
+	var payload := [id,game.difficulty,game.elapsed,game.actors,game.sites,
+		game.squads,5,game.match_id,game.modifiers,options]
+	var dest := ProjectSettings.globalize_path(path)
+	var temp := dest+".tmp"
+	var f := FileAccess.open(temp,FileAccess.WRITE)
 	if not f:
 		return false
-	f.store_var([id,game.difficulty,game.elapsed,game.actors,game.sites,game.squads,4,game.match_id,game.modifiers,{"pace":game.pace,"unlock":game.unlock,"spells":game.spells,"legacy":game.legacy,"effects":game.effects}])
+	f.store_var(payload)
 	f.flush()
-	return f.get_error()==OK
+	var ok := f.get_error()==OK
+	f.close()
+	# Validate the complete file before replacing the previous working slot.
+	if ok and not restore(temp).is_empty() and DirAccess.rename_absolute(temp,dest)==OK:
+		return true
+	DirAccess.remove_absolute(temp)
+	return false
 
 static func restore(path := PATH) -> Dictionary:
 	var f := FileAccess.open(path,FileAccess.READ)
 	if not f:
 		return {}
+	if f.get_length()<4 or f.get_32()!=f.get_length()-4:
+		return {}
+	f.seek(0)
 	var data = f.get_var(false)
+	f.close()
 	if not data is Array or data.size() not in [6,7,9,10] or not data[0] is String or not Maps.available().has(data[0]):
 		return {}
 	var state := Session.new()
@@ -28,23 +47,37 @@ static func restore(path := PATH) -> Dictionary:
 		data[1]=clampi(data[1]+1,1,3)
 	elif (data.size()==7 and data[6]!=2) or (data.size()==9 and data[6]!=3):
 		return {}
+	if not is_finite(data[2]) or data[2]<0:
+		return {}
 	var count: int = data[3].size()
 	var old: bool = data.size()<10
 	var options := {"legacy":true}
 	if not old:
-		if data[6]!=4 or not compatible({"pace":1.0,"unlock":1,"spells":true,"legacy":false,"effects":[]},data[9]):
+		if data[6] not in [4,5] or not compatible({"pace":1.0,"unlock":1,"spells":true,"legacy":false,"effects":[]},data[9]):
 			return {}
 		options=data[9]
+		if data[6]==5:
+			if not compatible({"bots":true,"ai_state":0,"opened":[]},options):
+				return {}
+			for key in options.opened:
+				if not state.rules.rituals.has(key):
+					return {}
+		else:
+			options.erase("opened")
 		if options.pace not in [0.5,1.0,1.5,2.0] or options.unlock<1:
 			return {}
 		for fx in options.effects:
 			if not compatible({"key":"","pos":Vector2.ZERO,"age":0.0,"ticks":0,"actor":0},fx) or fx.actor not in range(count) or not state.rules.rituals.has(fx.key):
 				return {}
-			if not is_finite(fx.age) or fx.age<0 or fx.age>state.rules.rituals[fx.key].duration or fx.ticks not in range(6):
+			if not fx.pos.is_finite() or not is_finite(fx.age) or fx.age<0 or fx.age>state.rules.rituals[fx.key].duration or fx.ticks not in range(6):
 				return {}
 	state.start(data[0],0,data[1],[1,2,0].slice(0,count-1),{},[0,1,4,2],options)
 	state.effects=options.get("effects",[])
+	if not old and data[6]==5:
+		state.bots=options.bots
+		state.ai_random.state=options.ai_state
 	var used := []
+	var places := []
 	for i in count:
 		var actor = data[3][i]
 		if not actor is Dictionary:
@@ -57,6 +90,16 @@ static func restore(path := PATH) -> Dictionary:
 		used.append(actor.color)
 		if not compatible(state.actors[i],data[3][i]) or data[3][i].type not in [0,1,2]:
 			return {}
+		if not is_finite(actor.energy) or actor.energy<0 or actor.energy>state.rules.energy.limit or not is_finite(actor.next):
+			return {}
+		if actor.place<0 or actor.place>count or (actor.place and actor.place in places):
+			return {}
+		places.append(actor.place)
+		var unique := []
+		for key in actor.used:
+			if key in unique or not state.rules.rituals.has(key):
+				return {}
+			unique.append(key)
 	if state.sites.size()!=data[4].size():
 		return {}
 	var bonuses := 0
@@ -84,12 +127,12 @@ static func restore(path := PATH) -> Dictionary:
 	for q in data[5]:
 		if not compatible({"power":0,"pos":Vector2.ZERO,"owner":0,"target":""},q) or q.owner not in range(count) or not state.sites.has(q.target) or q.power<=0 or q.get("rank",0) not in range(4):
 			return {}
-		if not q.get("air",false) is bool or not q.get("origin",q.pos) is Vector2 or not q.get("shots",[]) is Array:
+		if not q.pos.is_finite() or not q.get("air",false) is bool or not q.get("origin",q.pos) is Vector2 or not q.get("shots",[]) is Array:
 			return {}
 		for shot in q.get("shots",[]):
 			if not compatible({"source":"","actor":0,"damage":0,"left":0.0},shot) or not state.sites.has(shot.source):
 				return {}
-			if shot.actor not in [0,1,2,3,4] or shot.damage<=0 or not is_finite(shot.left) or shot.left<=0:
+			if (shot.actor!=4 and not (old and shot.actor==3) and shot.actor not in range(count)) or shot.damage<=0 or not is_finite(shot.left) or shot.left<=0:
 				return {}
 			if old and shot.actor==3:
 				shot.actor=4

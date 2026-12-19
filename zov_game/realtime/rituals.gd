@@ -1,11 +1,18 @@
 extends RefCounted
 
+static func unlocked(rules: Dictionary, level: int, previous := []) -> Array:
+	var keys := []
+	for key in rules:
+		if level>=rules[key].level or key in previous:
+			keys.append(key)
+	return keys
+
 static func allowed(s, actor: int, key: String) -> bool:
 	if not s.spells or s.result or actor not in range(s.actors.size()) or not s.rules.rituals.has(key):
 		return false
 	var a: Dictionary = s.actors[actor]
 	var r: Dictionary = s.rules.rituals[key]
-	return not a.place and key not in a.used and int(r.race) in [-1,a.type] and s.unlock>=r.level and a.energy+0.000001>=r.cost
+	return not a.place and key not in a.used and int(r.race) in [-1,a.type] and key in s.opened and a.energy+0.000001>=r.cost
 
 static func damage(s, actor: int, p: Vector2, r: Dictionary):
 	for q in s.squads:

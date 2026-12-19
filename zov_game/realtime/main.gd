@@ -33,6 +33,8 @@ var ritual := ""
 var pressed := ""
 var pointer := Vector2.ZERO
 const SPEEDS = [0.5,1.0,1.5,2.0]
+var restored_match := false
+var checkpoint_path := Checkpoint.PATH
 var pace_index := 1
 var spells_on := true
 var countdown := 0.0
@@ -47,7 +49,20 @@ var previous_screen := ""
 var last_screen := ""
 const QUALITY = ["Низкое","Среднее","Высокое"]
 
+func restore_preferences():
+	restored_match=false
+	battle_preferences()
+	level=profile.get_stat("level5",profile.get_stat("level",1)+1)
+	faction=profile.get_stat("faction")
+	rivals=profile.get_stat("rivals",[(faction+1)%3,(faction+2)%3]).duplicate()
+	choose_color(profile.get_stat("color",0))
+
+func battle_preferences():
+	pace_index=clampi(profile.get_stat("pace_index",1),0,SPEEDS.size()-1)
+	spells_on=profile.get_stat("spells_on",true)
+
 func _ready():
+	battle_preferences()
 	choose_color(clampi(profile.get_stat("color",0),0,7))
 	get_tree().auto_accept_quit=false
 	add_child(sound)
@@ -86,7 +101,7 @@ func prepare(legacy:=false):
 	pressed = ""
 	ritual = ""
 	receipt.clear()
-	game.start(map_id,faction,level,rivals,profile.bonuses(),teams,{"legacy":legacy,"pace":SPEEDS[pace_index],"spells":spells_on,"unlock":profile.level()})
+	game.start(map_id,faction,level,rivals,profile.bonuses(),teams,{"legacy":legacy,"pace":SPEEDS[pace_index],"spells":spells_on,"unlock":profile.level(),"opened":profile.opened()})
 	if not legacy:
 		var recent: Array=profile.get_stat("recent",[]).duplicate()
 		recent.append(map_id)
@@ -167,6 +182,8 @@ func _input(e):
 			screen="pause"
 		elif screen != "count":
 			screen = "menu"
+			if restored_match:
+				restore_preferences()
 		buttons.clear()
 		return
 	if e is InputEventMouseMotion:
@@ -237,6 +254,9 @@ func action(key: String):
 	sound.cue("click")
 	if key=="settings":
 		previous_screen=screen
+	if key in ["save_battle","load_battle"]:
+		checkpoint(key=="save_battle")
+		return
 	if key=="quit":
 		close_game()
 		return
@@ -289,8 +309,10 @@ func action(key: String):
 		screen="prep"
 	elif key=="spells":
 		spells_on=not spells_on
+		profile.update("spells_on",spells_on)
 	elif key.begins_with("pace_"):
 		pace_index=int(key.right(1))
+		profile.update("pace_index",pace_index)
 	elif key.begins_with("level_"):
 		level = int(key.right(1))
 		profile.update("level5",level)
@@ -313,6 +335,8 @@ func action(key: String):
 		profile.update("paths",paths)
 	else:
 		screen = key
+		if key=="menu" and restored_match:
+			restore_preferences()
 		cancel()
 
 func button(key: String,title: String,x: int,y: int,w: int,h:=46,active:=false):
@@ -378,14 +402,16 @@ func menu():
 	say("ЗОМБИ   •   ОБОРОТНИ   •   ВАМПИРЫ",944,171,21,GOLD)
 	button("quit","Выход",1077,122,155,38)
 	var entries := {"prep":"Играть","top":"Топ 100","friends":"Игра с друзьями","skills":"Навыки","store":"Магазин","rituals":"Допы","settings":"Настройки"}
-	if FileAccess.file_exists(Checkpoint.PATH):
-		say("Ctrl+L — продолжить сохранённый бой",944,656,16,MUTED)
+	if FileAccess.file_exists(checkpoint_path):
+		button("load_battle","Загрузить бой   ·   Ctrl+L",756,646,377,43)
 	var j := 0
 	for k in entries:
 		button(k,entries[k],756,211+j*62,377,48,j==0)
 		j += 1
 
 func random_setup():
+	if restored_match:
+		restore_preferences()
 	map_id=Maps.random_city(rivals.size()+1,profile.get_stat("recent",[]))
 	for i in rivals.size():
 		rivals[i]=randi_range(0,2)
@@ -453,7 +479,7 @@ func info():
 				var r: Dictionary = game.rules.rituals[k]
 				var y := 235+i*69
 				art(icon(k),Vector2(312,y),52)
-				say("%s   •   %d энергии   •   Ур. %d"%[Spells[k],r.cost,r.level],665,y-11,17,GOLD if profile.level()>=r.level else MUTED)
+				say("%s   •   %d энергии   •   Ур. %d"%[Spells[k],r.cost,r.level],665,y-11,17,GOLD if k in profile.opened() else MUTED)
 				say(r.hint,665,y+12,15)
 			say("Один раз за бой   •   ЛКМ — применить, ПКМ — отменить",640,503,15,MINT)
 		"top":
@@ -668,7 +694,7 @@ func hud():
 		var status := ""
 		if key in a.used:
 			status="Исп."
-		elif game.unlock<r.level:
+		elif key not in game.opened:
 			status="Ур. %d"%r.level
 		if status:
 			say(status,x+31,662,14)
@@ -692,12 +718,13 @@ func overlay():
 		say(cities[map_id],640,250,27,GOLD)
 		say("Выбери своё здание и цель   •   Shift для группы   •   ПКМ для отмены",640,448,19)
 	elif screen == "pause":
-		panel(Rect2(417,215,446,291))
-		say("Пауза",640,255,32,GOLD)
-		say("Ctrl+S — сохранить    Ctrl+L — загрузить",640,295,16,MUTED)
-		button("battle","Продолжить",463,328,354,50,true)
-		button("settings","Настройки",463,394,354,40)
-		button("menu","Выйти в меню",463,448,354,40)
+		panel(Rect2(417,157,446,406))
+		say("Пауза",640,203,32,GOLD)
+		button("battle","Продолжить",463,251,354,48,true)
+		button("save_battle","Сохранить бой   ·   Ctrl+S",463,313,354,43)
+		button("load_battle","Загрузить бой   ·   Ctrl+L",463,370,354,43)
+		button("settings","Настройки",463,427,354,43)
+		button("menu","Выйти в меню",463,484,354,43)
 	else:
 		panel(Rect2(54,85,1172,525))
 		say(game.result,640,137,37,GOLD)
@@ -728,19 +755,19 @@ func overlay():
 
 func checkpoint(save: bool):
 	if save:
-		notice = "Бой сохранён" if Checkpoint.save(game,map_id) else "Не удалось сохранить бой"
+		notice = "Бой сохранён" if Checkpoint.save(game,map_id,checkpoint_path) else "Не удалось сохранить бой"
 	else:
-		var slot := Checkpoint.restore()
+		var slot := Checkpoint.restore(checkpoint_path)
 		if slot.is_empty():
 			notice = "Нет подходящего сохранения"
 		else:
+			restored_match=true
 			game = slot.session
 			choose_color(game.actors[0].color)
 			for i in game.actors.size():
 				teams[i]=game.actors[i].color
 				COLORS[i]=PALETTE[teams[i]]
-			pace_index=SPEEDS.find(game.pace)
-			spells_on=game.spells
+			battle_preferences()
 			map_id = slot.id
 			level = game.difficulty
 			rivals = game.actors.slice(1).map(func(a): return a.type)

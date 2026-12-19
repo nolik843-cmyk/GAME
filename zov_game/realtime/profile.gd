@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Magic = preload("res://realtime/rituals.gd")
+var rituals: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://realtime/balance.json")).rituals
 var path: String
 var config := ConfigFile.new()
 var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://realtime/progression.json"))
@@ -11,6 +13,9 @@ func _init(file := "user://realtime.cfg"):
 		config.clear()
 		writable = false
 		push_warning("Профиль повреждён. Исходный файл сохранён.")
+
+func opened() -> Array:
+	return Magic.unlocked(rituals,level(),get_stat("opened",[]))
 
 func get_stat(key: String, fallback = 0):
 	return config.get_value("profile",key,fallback)
@@ -24,6 +29,10 @@ func commit(values: Dictionary, match_id := "") -> bool:
 		return false
 	for k in values:
 		next.set_value("profile",k,values[k])
+	# Retain previously earned abilities and migrate existing XP on the next write.
+	var new_level := 1+floori(next.get_value("profile","xp",0)/rules.xp_per_level)
+	next.set_value("profile","opened",Magic.unlocked(rituals,new_level,opened()))
+	next.set_value("profile","version",2)
 	if match_id:
 		next.set_value("completed",match_id,true)
 	var tmp := ProjectSettings.globalize_path(path+".tmp")
@@ -60,7 +69,11 @@ func rate() -> String:
 func finish(game) -> Dictionary:
 	if game.result not in ["Победа","Поражение"] or game.match_id.is_empty():
 		return {"error":"Нет завершённого боя"}
-	if config.has_section_key("completed",game.match_id):
+	# Loading a checkpoint must not undo claims already committed to the profile.
+	var disk := ConfigFile.new()
+	if FileAccess.file_exists(path) and disk.load(path)!=OK:
+		return {"error":"Не удалось прочитать профиль","retry":true}
+	if config.has_section_key("completed",game.match_id) or disk.has_section_key("completed",game.match_id):
 		return {"error":"Этот бой уже учтён"}
 	var won: bool = game.result=="Победа"
 	var reward: Dictionary = rules.win if won else rules.loss
