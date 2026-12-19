@@ -1,0 +1,238 @@
+{
+  "nature/berries": {
+    "ports": "",
+    "width": 54
+  },
+  "nature/bush": {
+    "ports": "",
+    "width": 52
+  },
+  "nature/dead_tree": {
+    "ports": "",
+    "width": 108
+  },
+  "nature/firs": {
+    "ports": "",
+    "width": 102
+  },
+  "nature/pine": {
+    "ports": "",
+    "width": 85
+  },
+  "nature/rocks": {
+    "ports": "",
+    "width": 51
+  },
+  "nature/slime": {
+    "ports": "",
+    "width": 93
+  },
+  "nature/water": {
+    "ports": "",
+    "width": 75
+  },
+  "nature/weeds": {
+    "ports": "",
+    "width": 30
+  },
+  "street/barrier": {
+    "ports": "",
+    "width": 42
+  },
+  "street/bench": {
+    "ports": "",
+    "width": 44
+  },
+  "street/bench_reverse": {
+    "ports": "",
+    "width": 44
+  },
+  "street/dumpster": {
+    "ports": "",
+    "width": 42
+  },
+  "street/fence": {
+    "ports": "",
+    "width": 83
+  },
+  "street/fence_reverse": {
+    "ports": "",
+    "width": 83
+  },
+  "street/lamp": {
+    "ports": "",
+    "width": 38
+  },
+  "street/lantern": {
+    "ports": "",
+    "width": 38
+  },
+  "street/mesh": {
+    "ports": "",
+    "width": 70
+  },
+  "street/mesh_reverse": {
+    "ports": "",
+    "width": 70
+  },
+  "street/parking_sign": {
+    "ports": "",
+    "width": 23
+  },
+  "street/power_line": {
+    "ports": "",
+    "width": 299
+  },
+  "street/power_line_reverse": {
+    "ports": "",
+    "width": 299
+  },
+  "street/pylon": {
+    "ports": "",
+    "width": 82
+  },
+  "tiles/asphalt": {
+    "ports": "asphalt",
+    "width": 256
+  },
+  "tiles/crossing_ew": {
+    "ports": "ew",
+    "width": 256
+  },
+  "tiles/crossing_ns": {
+    "ports": "ns",
+    "width": 256
+  },
+  "tiles/grass": {
+    "ports": "grass",
+    "width": 256
+  },
+  "tiles/parking": {
+    "ports": "",
+    "width": 256
+  },
+  "tiles/parking_alt": {
+    "ports": "",
+    "width": 256
+  },
+  "tiles/rail_es": {
+    "ports": "es",
+    "width": 256
+  },
+  "tiles/rail_ew": {
+    "ports": "ew",
+    "width": 256
+  },
+  "tiles/rail_ne": {
+    "ports": "ne",
+    "width": 256
+  },
+  "tiles/rail_ns": {
+    "ports": "ns",
+    "width": 256
+  },
+  "tiles/rail_nw": {
+    "ports": "nw",
+    "width": 256
+  },
+  "tiles/rail_sw": {
+    "ports": "sw",
+    "width": 256
+  },
+  "tiles/road_es": {
+    "ports": "es",
+    "width": 256
+  },
+  "tiles/road_esw": {
+    "ports": "esw",
+    "width": 256
+  },
+  "tiles/road_ew": {
+    "ports": "ew",
+    "width": 256
+  },
+  "tiles/road_ne": {
+    "ports": "ne",
+    "width": 256
+  },
+  "tiles/road_nes": {
+    "ports": "nes",
+    "width": 256
+  },
+  "tiles/road_nesw": {
+    "ports": "nesw",
+    "width": 256
+  },
+  "tiles/road_new": {
+    "ports": "new",
+    "width": 256
+  },
+  "tiles/road_ns": {
+    "ports": "ns",
+    "width": 256
+  },
+  "tiles/road_nsw": {
+    "ports": "nsw",
+    "width": 256
+  },
+  "tiles/road_nw": {
+    "ports": "nw",
+    "width": 256
+  },
+  "tiles/road_sw": {
+    "ports": "sw",
+    "width": 256
+  },
+  "wrecks/barrels": {
+    "ports": "",
+    "width": 43
+  },
+  "wrecks/bones": {
+    "ports": "",
+    "width": 33
+  },
+  "wrecks/concrete": {
+    "ports": "",
+    "width": 55
+  },
+  "wrecks/red_car": {
+    "ports": "",
+    "width": 60
+  },
+  "wrecks/red_car_reverse": {
+    "ports": "",
+    "width": 60
+  },
+  "wrecks/sedan": {
+    "ports": "",
+    "width": 60
+  },
+  "wrecks/sedan_reverse": {
+    "ports": "",
+    "width": 60
+  },
+  "wrecks/tires": {
+    "ports": "",
+    "width": 31
+  },
+  "wrecks/van": {
+    "ports": "",
+    "width": 64
+  },
+  "wrecks/van_reverse": {
+    "ports": "",
+    "width": 64
+  },
+  "wrecks/wall": {
+    "ports": "",
+    "width": 76
+  },
+  "wrecks/wreck": {
+    "ports": "",
+    "width": 68
+  },
+  "wrecks/wreck_reverse": {
+    "ports": "",
+    "width": 68
+  }
+}
