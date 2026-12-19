@@ -24,7 +24,10 @@ func run() -> void:
 	check(main.map_id == "rail_yard", "Начальная карта")
 	var maps := Maps.available()
 	print(maps)
-	for id in ["parking", "ring", "rail_yard"]:
+	var winter := Maps.available("winter")
+	var starts := []
+	for id in ["parking", "ring", "rail_yard", "winter_circle", "winter_rail", "winter_lake"]:
+		check(winter.has(id) == id.begins_with("winter_"), "Сезон " + id)
 		if not maps.has(id):
 			check(false, "Нет карты " + id)
 			continue
@@ -38,6 +41,14 @@ func run() -> void:
 		check(main.map_id == id and Maps.preferred(cfg) == id, "Запоминание " + id)
 		var game = main.session
 		var field = main.field
+		if winter.has(id):
+			var positions := []
+			for actor in 3:
+				positions.append(game.buildings.items["start_%d" % actor].pos)
+			check(not starts.has(positions), "Отдельные старты " + id)
+			starts.append(positions)
+			check(game.buildings.count_owned(3) > 0, "Нейтральные здания " + id)
+			check(hud.picker.get_item_metadata(hud.picker.selected) == id, "Выбор в меню " + id)
 		check(game.revision == 0 and field.background.resource_path == game.map.background, "Смена фона")
 		for actor in 3:
 			check(game.buildings.count_owned(actor) == 1, "Старт " + str(actor))

@@ -10,6 +10,8 @@ static func read(id: String) -> Dictionary:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not data is Dictionary or data.get("id") != id or not data.get("name") is String:
 		return {}
+	if data.get("season", "ordinary") not in ["ordinary", "winter"]:
+		return {}
 	if not data.get("city", false) is bool:
 		return {}
 	if not data.get("background") is String or not ResourceLoader.exists(data.background, "Texture2D"):
@@ -53,12 +55,14 @@ static func read(id: String) -> Dictionary:
 const DEFAULT := "rail_yard"
 const PREFERENCE := "user://city.cfg"
 
-static func available() -> Dictionary:
+static func available(season := "") -> Dictionary:
 	var result := {}
 	for file in DirAccess.get_files_at("res://maps"):
 		if file.get_extension() != "json":
 			continue
 		var data := read(file.get_basename())
+		if not season.is_empty() and data.get("season", "ordinary") != season:
+			continue
 		if data.get("city", false):
 			result[data.id] = data.name
 	return result

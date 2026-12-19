@@ -1,0 +1,196 @@
+{
+  "id": "winter_circle",
+  "name": "Зимнее кольцо",
+  "background": "res://assets/city/winter_circle.webp",
+  "city": true,
+  "season": "winter",
+  "buildings": [
+    {
+      "id": "start_0",
+      "name": "Форт",
+      "pos": [
+        359,
+        411
+      ],
+      "owner": 0,
+      "power": 10,
+      "sprite": 0
+    },
+    {
+      "id": "start_1",
+      "name": "Лаборатория",
+      "pos": [
+        1131,
+        447
+      ],
+      "owner": 1,
+      "power": 10,
+      "sprite": 0
+    },
+    {
+      "id": "start_2",
+      "name": "Часовня",
+      "pos": [
+        759,
+        645
+      ],
+      "owner": 2,
+      "power": 10,
+      "sprite": 0
+    },
+    {
+      "id": "site_3",
+      "name": "Башня с вопросом",
+      "pos": [
+        761,
+        419
+      ],
+      "owner": 3,
+      "power": 27,
+      "sprite": 4
+    },
+    {
+      "id": "site_4",
+      "name": "Заброшенный дом",
+      "pos": [
+        538,
+        214
+      ],
+      "owner": 3,
+      "power": 10,
+      "sprite": 0
+    },
+    {
+      "id": "site_5",
+      "name": "Руины",
+      "pos": [
+        856,
+        175
+      ],
+      "owner": 3,
+      "power": 8,
+      "sprite": 5
+    },
+    {
+      "id": "site_6",
+      "name": "Большой дом",
+      "pos": [
+        965,
+        238
+      ],
+      "owner": 3,
+      "power": 15,
+      "sprite": 1
+    },
+    {
+      "id": "site_7",
+      "name": "Малая башня",
+      "pos": [
+        712,
+        257
+      ],
+      "owner": 3,
+      "power": 7,
+      "sprite": 3
+    },
+    {
+      "id": "site_8",
+      "name": "Малая башня",
+      "pos": [
+        406,
+        290
+      ],
+      "owner": 3,
+      "power": 7,
+      "sprite": 3
+    },
+    {
+      "id": "site_9",
+      "name": "Заброшенный дом",
+      "pos": [
+        522,
+        366
+      ],
+      "owner": 3,
+      "power": 10,
+      "sprite": 0
+    },
+    {
+      "id": "site_10",
+      "name": "Руины",
+      "pos": [
+        510,
+        461
+      ],
+      "owner": 3,
+      "power": 8,
+      "sprite": 5
+    },
+    {
+      "id": "site_11",
+      "name": "Руины",
+      "pos": [
+        1020,
+        340
+      ],
+      "owner": 3,
+      "power": 8,
+      "sprite": 5
+    },
+    {
+      "id": "site_12",
+      "name": "Заброшенный дом",
+      "pos": [
+        991,
+        447
+      ],
+      "owner": 3,
+      "power": 10,
+      "sprite": 0
+    },
+    {
+      "id": "site_13",
+      "name": "Малая башня",
+      "pos": [
+        1117,
+        274
+      ],
+      "owner": 3,
+      "power": 7,
+      "sprite": 3
+    },
+    {
+      "id": "site_14",
+      "name": "Большой дом",
+      "pos": [
+        530,
+        636
+      ],
+      "owner": 3,
+      "power": 15,
+      "sprite": 1
+    },
+    {
+      "id": "site_15",
+      "name": "Малая башня",
+      "pos": [
+        639,
+        638
+      ],
+      "owner": 3,
+      "power": 7,
+      "sprite": 3
+    },
+    {
+      "id": "site_16",
+      "name": "Большой дом",
+      "pos": [
+        983,
+        625
+      ],
+      "owner": 3,
+      "power": 15,
+      "sprite": 1
+    }
+  ]
+}

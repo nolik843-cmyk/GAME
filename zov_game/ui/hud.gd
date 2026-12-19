@@ -52,10 +52,14 @@ func _ready() -> void:
 	picker.position = Vector2(18,405)
 	picker.size = Vector2(205,36)
 	add_child(picker)
-	var maps := preload("res://maps/catalog.gd").available()
-	for id in maps:
-		picker.add_item(maps[id])
-		picker.set_item_metadata(picker.item_count - 1, id)
+	for season in ["ordinary", "winter"]:
+		var maps := preload("res://maps/catalog.gd").available(season)
+		if maps.is_empty():
+			continue
+		picker.add_separator("Зимние карты" if season == "winter" else "Обычные карты")
+		for id in maps:
+			picker.add_item(maps[id])
+			picker.set_item_metadata(picker.item_count - 1, id)
 	picker.item_selected.connect(_choose)
 	confirm.title = "Смена карты"
 	confirm.ok_button_text = "Начать заново"
