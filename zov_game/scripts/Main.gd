@@ -2,7 +2,9 @@ extends Node2D
 
 const COLORS := [Color("57d68d"), Color("e65655"), Color("b060dc"), Color("8495aa")]
 const NAMES := ["Ты — Оборотни", "Бот: Зомби", "Бот: Вампиры", "Нейтральные"]
-const MAP_RECT := Rect2(260, 115, 970, 530)
+const MAP_RECT := Rect2(247, 82, 1015, 618)
+const MAP_TEXTURE := preload("res://assets/night_city_map.png")
+const CRESTS_TEXTURE := preload("res://assets/faction_crests.png")
 
 var current_player := 0
 var turn := 1
@@ -33,23 +35,23 @@ func create_interface() -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 	var panel := ColorRect.new()
-	panel.color = Color("101a24")
+	panel.color = Color("0a1118e8")
 	panel.position = Vector2(0, 0)
 	panel.size = Vector2(240, 720)
 	canvas.add_child(panel)
 
-	title_label = make_label("ЗОМБИ. ОБОРОТНИ. ВАМПИРЫ.", Vector2(18, 24), Vector2(210, 55), 18, Color("b9e9de"))
+	title_label = make_label("ЗОМБИ\nОБОРОТНИ\nВАМПИРЫ", Vector2(19, 22), Vector2(205, 70), 18, Color("d2e5c1"))
 	canvas.add_child(title_label)
-	stat_label = make_label("", Vector2(18, 100), Vector2(205, 160), 17, Color("ecf4f4"))
+	stat_label = make_label("", Vector2(18, 122), Vector2(205, 150), 15, Color("ecf4f4"))
 	canvas.add_child(stat_label)
-	hint_label = make_label("Выбери объект на карте. Нейтральный можно захватить, чужой — атаковать.", Vector2(18, 500), Vector2(205, 90), 14, Color("9fb7c0"))
+	hint_label = make_label("Выбери объект на карте. Нейтральный можно захватить, чужой — атаковать.", Vector2(18, 478), Vector2(205, 98), 14, Color("b9c9ba"))
 	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	canvas.add_child(hint_label)
 
-	var label := make_label("Сложность ботов", Vector2(18, 280), Vector2(205, 30), 14, Color("9fb7c0"))
+	var label := make_label("Сложность соперников", Vector2(18, 298), Vector2(205, 30), 14, Color("a6bba9"))
 	canvas.add_child(label)
 	difficulty = OptionButton.new()
-	difficulty.position = Vector2(18, 312)
+	difficulty.position = Vector2(18, 330)
 	difficulty.size = Vector2(205, 35)
 	difficulty.add_item("Лёгкая")
 	difficulty.add_item("Нормальная")
@@ -59,7 +61,7 @@ func create_interface() -> void:
 
 	end_button = Button.new()
 	end_button.text = "ЗАВЕРШИТЬ ХОД"
-	end_button.position = Vector2(18, 610)
+	end_button.position = Vector2(18, 620)
 	end_button.size = Vector2(205, 48)
 	end_button.pressed.connect(end_turn)
 	canvas.add_child(end_button)
@@ -82,35 +84,43 @@ func update_ui() -> void:
 		hint_label.text = "%s\nВладелец: %s\nГарнизон: %d\n\nКлик: %s" % [b.name, NAMES[b.owner], b.power, "усилить" if b.owner == 0 else "атаковать/захватить"]
 
 func _draw() -> void:
-	draw_rect(Rect2(240, 0, 1040, 720), Color("0a171e"))
-	draw_rect(MAP_RECT, Color("17392f"), true)
-	# Grid and roads make the isometric strategy field readable without external art.
-	for x in range(int(MAP_RECT.position.x), int(MAP_RECT.end.x), 50):
-		draw_line(Vector2(x, MAP_RECT.position.y), Vector2(x, MAP_RECT.end.y), Color("2c5a50"), 1)
-	for y in range(int(MAP_RECT.position.y), int(MAP_RECT.end.y), 50):
-		draw_line(Vector2(MAP_RECT.position.x, y), Vector2(MAP_RECT.end.x, y), Color("2c5a50"), 1)
-	draw_line(Vector2(290,180), Vector2(1200,570), Color("435d62"), 28)
-	draw_line(Vector2(400,590), Vector2(1080,150), Color("435d62"), 28)
-	draw_line(Vector2(290,180), Vector2(1200,570), Color("809094"), 2)
-	draw_line(Vector2(400,590), Vector2(1080,150), Color("809094"), 2)
+	draw_rect(Rect2(240, 0, 1040, 720), Color("071016"))
+	draw_texture_rect(MAP_TEXTURE, MAP_RECT, false)
+	draw_rect(MAP_RECT, Color("04111444"), true)
+	draw_rect(MAP_RECT, Color("5c8b85"), false, 2)
+	draw_top_hud()
 	for i in buildings.size():
 		draw_building(i)
-	# Header over the map
-	draw_string(ThemeDB.fallback_font, Vector2(278, 55), "ЛОКАЛЬНЫЙ БОЙ  •  КАРТА: НОЧНОЙ ГОРОД", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("d4efeb"))
-	draw_string(ThemeDB.fallback_font, Vector2(278, 84), "Зелёный — ты; красный и фиолетовый — боты. Нажми на объект, чтобы выполнить действие.", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("8db4b3"))
+
+func draw_top_hud() -> void:
+	draw_rect(Rect2(247, 10, 1015, 58), Color("08141be8"), true)
+	draw_rect(Rect2(247, 10, 1015, 58), Color("76998d"), false, 1)
+	draw_string(ThemeDB.fallback_font, Vector2(270, 35), "НОЧНОЙ ГОРОД", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("e2d998"))
+	draw_string(ThemeDB.fallback_font, Vector2(270, 56), "Локальный бой  •  Ход %d  •  Захвати район или уничтожь штаб" % turn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("c1d4ca"))
+	for i in 3:
+		var x := 770.0 + i * 158.0
+		draw_rect(Rect2(x, 18, 142, 40), Color("111d22ef"), true)
+		draw_rect(Rect2(x, 18, 142, 40), COLORS[i], false, 2)
+		draw_circle(Vector2(x + 18, 38), 8, COLORS[i])
+		draw_string(ThemeDB.fallback_font, Vector2(x + 32, 35), NAMES[i].replace("Ты — ", ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("e6ede8"))
+		draw_string(ThemeDB.fallback_font, Vector2(x + 32, 51), "база %d" % (11 + i * 2), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("9fb3ad"))
 
 func draw_building(index: int) -> void:
 	var b: Dictionary = buildings[index]
 	var p: Vector2 = b.pos
 	var c: Color = COLORS[b.owner]
 	var selected_color := Color("f5df7b") if selected == index else c
-	draw_circle(p, 32.0 if selected == index else 27.0, Color(selected_color, 0.18))
-	draw_circle(p, 21, Color("1b2630"))
-	draw_rect(Rect2(p.x-16,p.y-11,32,22), c.darkened(0.35), true)
-	draw_rect(Rect2(p.x-13,p.y-17,26,10), c, true)
-	draw_rect(Rect2(p.x-7,p.y-6,6,13), Color("d7e4d8"), true)
-	draw_string(ThemeDB.fallback_font, p + Vector2(-9, 39), str(b.power), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
-	draw_string(ThemeDB.fallback_font, p + Vector2(-46, 59), b.name, HORIZONTAL_ALIGNMENT_CENTER, 92, 12, Color("d6e5e4"))
+	draw_circle(p, 38.0 if selected == index else 32.0, Color(selected_color, 0.22))
+	draw_arc(p, 31.0, 0, TAU, 28, selected_color, 2.5)
+	# A stylised faction outpost, not a placeholder square.
+	var base := PackedVector2Array([p+Vector2(-25,13),p+Vector2(0,25),p+Vector2(25,13),p+Vector2(0,2)])
+	draw_colored_polygon(base, c.darkened(0.48))
+	draw_rect(Rect2(p.x-15,p.y-13,30,24), c.darkened(0.24), true)
+	draw_rect(Rect2(p.x-19,p.y-19,38,9), c, true)
+	draw_colored_polygon(PackedVector2Array([p+Vector2(-22,-19),p+Vector2(0,-36),p+Vector2(22,-19)]), c.lightened(0.22))
+	draw_rect(Rect2(p.x-4,p.y-5,8,16), Color("e4d9a7"), true)
+	draw_string(ThemeDB.fallback_font, p + Vector2(-10, 50), str(b.power), HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("f5efd1"))
+	draw_string(ThemeDB.fallback_font, p + Vector2(-58, 70), b.name, HORIZONTAL_ALIGNMENT_CENTER, 116, 12, Color("f0f0dc"))
 
 func _unhandled_input(event: InputEvent) -> void:
 	if current_player != 0 or actions <= 0:
