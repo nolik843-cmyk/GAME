@@ -6,6 +6,7 @@ const AI = preload("res://realtime/opponent.gd")
 const NEUTRAL = 3
 var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://realtime/balance.json"))
 var sites := {}
+var buildings := []
 var squads := []
 var actors := []
 var flashes := []
@@ -34,6 +35,7 @@ func start(id: String, faction: int, level: int, rivals := [], upgrades := {}):
 	background = city.background
 	difficulty = level
 	sites.clear()
+	buildings.clear()
 	squads.clear()
 	actors.clear()
 	flashes.clear()
@@ -50,6 +52,7 @@ func start(id: String, faction: int, level: int, rivals := [], upgrades := {}):
 			site.owner = NEUTRAL
 		site.base = site.owner != NEUTRAL
 		sites[site.id] = site
+		buildings.append(site)
 
 func stats(actor: int) -> Dictionary:
 	return player_stats if actor==0 else rules.factions[actors[actor].type]
@@ -91,7 +94,8 @@ func arrive(group: Dictionary):
 	var site: Dictionary = sites[group.target]
 	if site.owner != group.owner:
 		duel(group,site,"defense")
-		flashes.append({"pos":site.pos,"age":0.0,"art":"fire"})
+		flashes.append({"pos":site.pos,"age":0.0,"art":"fire","unit":actors[group.owner].type,
+			"kind":"capture" if group.power>0 else "impact","target":site.id})
 		if group.power > 0:
 			site.owner = group.owner
 			site.progress = 0.0
@@ -103,12 +107,15 @@ func tick(dt: float):
 	if result:
 		return
 	elapsed += dt
-	for fx in flashes:
-		fx.age += dt
-	flashes = flashes.filter(func(f): return f.age < 0.8)
-	for s in sites.values():
+	for i in range(flashes.size()-1,-1,-1):
+		flashes[i].age += dt
+		if flashes[i].age>=0.8:
+			flashes.remove_at(i)
+	var alive := 0
+	for s in buildings:
 		if s.owner == NEUTRAL:
 			continue
+		alive |= 1 << s.owner
 		s.progress += stats(s.owner).growth*dt
 		var growth := floori(s.progress)
 		s.power += growth
@@ -120,24 +127,35 @@ func tick(dt: float):
 		if bots and i > 0 and elapsed >= a.next:
 			AI.play(self,i)
 			a.next = elapsed + rules.bot_interval[difficulty]
+	if squads.is_empty():
+		check_result(alive)
+		return
 	for q in squads:
 		q.pos = q.pos.move_toward(sites[q.target].pos,dt*stats(q.owner).speed)
 	for i in squads.size():
 		var a: Dictionary = squads[i]
 		for j in range(i+1,squads.size()):
 			var b: Dictionary = squads[j]
-			if a.power and b.power and a.owner != b.owner and a.pos.distance_to(b.pos) <= rules.contact_distance:
+			if a.power and b.power and a.owner != b.owner and a.pos.distance_squared_to(b.pos) <= rules.contact_distance*rules.contact_distance:
 				duel(a,b,"attack")
-				flashes.append({"pos":a.pos,"age":0.0,"art":"fire"})
+				flashes.append({"pos":a.pos.lerp(b.pos,0.5),"age":0.0,"art":"fire","kind":"impact",
+					"unit":actors[a.owner].type,"foe":actors[b.owner].type})
 	for q in squads:
 		if q.power and q.pos == sites[q.target].pos:
 			arrive(q)
-	squads = squads.filter(func(q): return q.power > 0)
-	var alive := {}
-	for item in sites.values()+squads:
-		if item.owner != NEUTRAL:
-			alive[item.owner] = true
-	if not alive.has(0):
-		result = "Поражение"
-	elif alive.size() == 1:
-		result = "Победа"
+	alive=0
+	for site in buildings:
+		if site.owner!=NEUTRAL:
+			alive |= 1 << site.owner
+	for i in range(squads.size()-1,-1,-1):
+		if squads[i].power<=0:
+			squads.remove_at(i)
+		else:
+			alive |= 1 << squads[i].owner
+	check_result(alive)
+
+func check_result(alive: int):
+	if (alive & 1)==0:
+		result="Поражение"
+	elif alive==1:
+		result="Победа"

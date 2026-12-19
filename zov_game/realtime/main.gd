@@ -34,8 +34,23 @@ var pointer := Vector2.ZERO
 var countdown := 0.0
 var paths: bool = profile.get_stat("paths",true)
 var portraits := []
+var sound := preload("res://realtime/sound.gd").new()
+var music_volume := 50
+var effect_volume := 75
+var quality := 2
+var fullscreen := false
+var previous_screen := ""
+var last_screen := ""
+const QUALITY = ["Низкое","Среднее","Высокое"]
 
 func _ready():
+	get_tree().auto_accept_quit=false
+	add_child(sound)
+	music_volume=profile.get_stat("music",50)
+	effect_volume=profile.get_stat("sounds",75)
+	quality=profile.get_stat("quality",2)
+	fullscreen=profile.get_stat("fullscreen",false)
+	apply_options()
 	editor.position=Vector2(383,272)
 	editor.size=Vector2(514,56)
 	editor.max_length=14
@@ -73,21 +88,34 @@ func prepare():
 
 func _physics_process(dt):
 	if screen == "count":
+		var old := ceili(countdown)
 		countdown -= dt
+		if old!=ceili(countdown) and countdown>0:
+			sound.cue("count")
 		if countdown <= 0:
 			screen = "battle"
 	elif screen == "battle":
 		game.tick(dt)
-		selected = selected.filter(func(id): return game.sites[id].owner == 0)
+		for f in game.flashes:
+			if f.age==0.0:
+				sound.cue(f.get("kind","magic"))
+		if selected:
+			selected = selected.filter(func(id): return game.sites[id].owner == 0)
 		if game.result:
 			screen = "result"
+			sound.cue("victory" if game.result=="Победа" else "defeat")
 			receipt=profile.finish(game)
-	queue_redraw()
+	if notice_until and Time.get_ticks_msec()>=notice_until:
+		notice_until=0
+		queue_redraw()
+	if screen!=last_screen or screen in ["count","battle"]:
+		last_screen=screen
+		queue_redraw()
 
 func hit(p: Vector2) -> String:
 	var nearest := 1.0
 	var key := ""
-	for s in game.sites.values():
+	for s in game.buildings:
 		var delta: Vector2 = (p-s.pos+Vector2(0,24))/Vector2(49,52)
 		if delta.length_squared()<nearest:
 			key = s.id
@@ -97,10 +125,16 @@ func hit(p: Vector2) -> String:
 func dispatch(target: String):
 	var sources := selected.filter(func(id): return id != target and game.sites[id].power > 0)
 	if endpoint.send({"kind":"dispatch","sources":sources,"target":target}):
+		sound.cue("order")
 		selected.clear()
 	pressed = ""
 
 func _input(e):
+	if e is InputEventMouseMotion or e is InputEventMouseButton or e is InputEventKey:
+		queue_redraw()
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F11:
+		action("fullscreen")
+		return
 	if editor.visible and e is InputEventKey:
 		if e.pressed and e.keycode==KEY_ESCAPE:
 			action("profile")
@@ -120,6 +154,8 @@ func _input(e):
 			screen = "pause"
 		elif screen == "pause":
 			screen = "battle"
+		elif screen=="settings" and previous_screen=="pause":
+			screen="pause"
 		elif screen != "count":
 			screen = "menu"
 		buttons.clear()
@@ -150,6 +186,7 @@ func _input(e):
 		return
 	if ritual:
 		game.preview(0,ritual,pointer)
+		sound.cue("magic")
 		cancel()
 	elif not id:
 		cancel()
@@ -169,6 +206,24 @@ func cancel():
 	ritual = ""
 
 func action(key: String):
+	queue_redraw()
+	sound.cue("click")
+	if key=="settings":
+		previous_screen=screen
+	if key=="quit":
+		close_game()
+		return
+	if key in ["music","sounds","quality","fullscreen"]:
+		match key:
+			"music": music_volume=(music_volume+25)%125
+			"sounds": effect_volume=(effect_volume+25)%125
+			"quality": quality=(quality+1)%3
+			"fullscreen": fullscreen=not fullscreen
+		apply_options()
+		if not profile.commit({"music":music_volume,"sounds":effect_volume,"quality":quality,"fullscreen":fullscreen}):
+			notice="Не удалось записать настройки"
+			notice_until=Time.get_ticks_msec()+2000
+		return
 	feedback=""
 	if key=="retry":
 		receipt=profile.finish(game)
@@ -284,6 +339,7 @@ func menu():
 	for i in 3:
 		button("f_%d"%i,game.rules.factions[i].name,98+i*188,564,175,54,i==faction)
 	say("ЗОМБИ   •   ОБОРОТНИ   •   ВАМПИРЫ",944,171,21,GOLD)
+	button("quit","Выход",1077,111,155,38)
 	var entries := {"prep":"Играть","top":"Топ 100","friends":"Игра с друзьями","skills":"Навыки","store":"Магазин","settings":"Настройки"}
 	if FileAccess.file_exists(Checkpoint.PATH):
 		say("Ctrl+L — продолжить сохранённый бой",944,656,16,MUTED)
@@ -321,9 +377,14 @@ func info():
 	say(titles[screen],640,180,32,GOLD)
 	match screen:
 		"settings":
-			button("paths","Стрелки в пути   •   "+("Вкл" if paths else "Выкл"),436,243,408)
-			say("ЛКМ — своё здание, затем цель. Можно перетащить стрелку.",640,353)
-			say("Shift + ЛКМ — группа. ПКМ — отмена. Esc — пауза.",640,401)
+			button("fullscreen","Полный экран   •   "+toggle(fullscreen),275,235,350,48,fullscreen)
+			button("quality","Графика   •   "+QUALITY[quality],655,235,350,48)
+			button("music","Музыка   •   %d%%"%music_volume,275,302,350,48)
+			button("sounds","Звуки   •   %d%%"%effect_volume,655,302,350,48)
+			button("paths","Стрелки в пути   •   "+toggle(paths),275,369,350,48,paths)
+			say("F11   •   Полный экран",830,393,18,MUTED)
+			say("Нажми на параметр для смены значения",640,453,17,GOLD)
+			say("ЛКМ — приказ     Shift — группа     ПКМ — отмена     Esc — пауза",640,493,17)
 		"rituals":
 			for i in 5:
 				var k = Spells.keys()[i]
@@ -336,7 +397,7 @@ func info():
 		"friends":
 			say("Для приглашений нужна сетевая игра.",640,300)
 			button("prep","Играть с ботами",460,380,360)
-	button("menu","Назад",490,533,300)
+	button("pause" if screen=="settings" and previous_screen=="pause" else "menu","Назад",490,533,300)
 
 func badge(p: Vector2,owner: int,count: int):
 	var w := maxf(25,12+str(count).length()*11)
@@ -371,15 +432,18 @@ func field():
 		for q in game.squads:
 			if q.owner==0:
 				arrow(q.pos,game.sites[q.target].pos)
-	for s in game.sites.values():
+	for s in game.buildings:
 		building(s)
 	for q in game.squads:
 		var left: bool = game.sites[q.target].pos.x<q.pos.x
-		for i in mini(3,q.power):
+		for i in mini(1 if quality==0 else 3,q.power):
 			var offset := Vector2([0,-16,16][i],[-12,0,0][i]+sin(game.elapsed*17+i)*2.1)
 			art("unit%d"%game.actors[q.owner].type,q.pos+offset+Vector2(0,-17),39,left)
 		badge(q.pos+Vector2(0,-59),q.owner,q.power)
 	for f in game.flashes:
+		if f.has("kind"):
+			clash(f)
+			continue
 		art(f.art,f.pos-Vector2(0,20+f.age*25),60+85*f.age,false,1-f.age/0.8)
 
 		if f.get("actor",0)>0:
@@ -417,7 +481,8 @@ func overlay():
 		say("Пауза",640,255,32,GOLD)
 		say("Ctrl+S — сохранить    Ctrl+L — загрузить",640,295,16,MUTED)
 		button("battle","Продолжить",463,328,354,50,true)
-		button("menu","Выйти в меню",463,406,354)
+		button("settings","Настройки",463,394,354,40)
+		button("menu","Выйти в меню",463,448,354,40)
 	else:
 		panel(Rect2(180,105,920,510))
 		say(game.result,640,165,40,GOLD)
@@ -542,3 +607,53 @@ func training_page():
 		say(feedback,640,551,18,GOLD)
 	elif screen=="store":
 		say("Монеты начисляются за бои, кристаллы — за уровни",640,551,17,MUTED)
+
+func toggle(value: bool) -> String:
+	return "Вкл" if value else "Выкл"
+
+func apply_options():
+	sound.mix(music_volume,effect_volume)
+	Engine.max_fps=[30,60,120][quality]
+	if DisplayServer.get_name()!="headless":
+		var window := get_window()
+		var mode := Window.MODE_FULLSCREEN if fullscreen else Window.MODE_WINDOWED
+		if window.mode!=mode:
+			window.mode=mode
+
+func clash(f: Dictionary):
+	var t: float = f.age/0.8
+	var strike := sin(minf(t*2.7,1.0)*PI)
+	var p: Vector2 = f.pos-Vector2(0,26)
+	var alpha := 1.0-smoothstep(0.35,1.0,t)
+	if quality>0 and t<0.58:
+		var step := Vector2(33-22*strike,9*strike)
+		var opacity := 1.0-smoothstep(0.22,0.58,t)
+		art("unit%d"%f.unit,p-step,46,false,opacity)
+		if f.has("foe"):
+			art("unit%d"%f.foe,p+Vector2(step.x,-step.y),46,true,opacity)
+	if t>0.1:
+		art("fire",p-Vector2(0,22*t),30+54*sin(t*PI),false,alpha)
+	if quality==2 and t>0.18:
+		for n in 7:
+			var v := Vector2.RIGHT.rotated(-PI*(n+1)/8.0)
+			var pos := p+v*(t-0.18)*106+Vector2(0,t*t*48)
+			stroke(pos,pos+v*7,Color(1,0.77,0.35,alpha),2)
+	if f.kind=="capture" and t>0.25:
+		art("aura",p-Vector2(0,40*t),86+33*t,false,alpha*0.85)
+
+var closing := false
+
+func _notification(what):
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and is_inside_tree():
+		close_game()
+
+func close_game():
+	if closing:
+		return
+	closing=true
+	set_physics_process(false)
+	set_process_input(false)
+	editor.hide()
+	sound.shutdown()
+	await get_tree().create_timer(0.15).timeout
+	get_tree().quit()
