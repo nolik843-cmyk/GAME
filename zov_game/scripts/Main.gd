@@ -42,6 +42,13 @@ func create_interface() -> void:
 
 	title_label = make_label("ЗОМБИ\nОБОРОТНИ\nВАМПИРЫ", Vector2(19, 22), Vector2(205, 70), 18, Color("d2e5c1"))
 	canvas.add_child(title_label)
+	var crests := TextureRect.new()
+	crests.texture = CRESTS_TEXTURE
+	crests.position = Vector2(17, 84)
+	crests.size = Vector2(207, 32)
+	crests.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	crests.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	canvas.add_child(crests)
 	stat_label = make_label("", Vector2(18, 122), Vector2(205, 150), 15, Color("ecf4f4"))
 	canvas.add_child(stat_label)
 	hint_label = make_label("Выбери объект на карте. Нейтральный можно захватить, чужой — атаковать.", Vector2(18, 478), Vector2(205, 98), 14, Color("b9c9ba"))
