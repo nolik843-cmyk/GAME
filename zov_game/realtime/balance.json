@@ -1,0 +1,18 @@
+{
+  "dispatch_fraction": 1.0,
+  "contact_distance": 22,
+  "bot_interval": [7, 4.5, 2.8],
+  "energy": {"initial": 0, "limit": 1000, "per_second": 10},
+  "factions": [
+    {"name":"Оборотни","rank":"Перевёртыш","speed":118,"attack":1.0,"defense":1.0,"growth":1.0,"abilities":[]},
+    {"name":"Зомби","rank":"Заражённый","speed":96,"attack":1.0,"defense":1.0,"growth":1.2,"abilities":[]},
+    {"name":"Вампиры","rank":"Младший вампир","speed":106,"attack":1.1,"defense":1.0,"growth":1.0,"abilities":[]}
+  ],
+  "rituals": {
+    "acid_rain":{"cost":null,"cooldown":null,"duration":null,"radius":null,"art":"gas"},
+    "locusts":{"cost":null,"cooldown":null,"duration":null,"radius":null,"art":"locusts"},
+    "call":{"cost":null,"cooldown":null,"duration":null,"radius":null,"art":"aura"},
+    "vesuvius":{"cost":null,"cooldown":null,"duration":null,"radius":null,"art":"fire"},
+    "bloodlust":{"cost":null,"cooldown":null,"duration":null,"radius":null,"art":"bloodlust"}
+  }
+}

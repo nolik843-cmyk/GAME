@@ -1,0 +1,120 @@
+extends RefCounted
+
+const Orders = preload("res://troops/orders.gd")
+const Maps = preload("res://maps/catalog.gd")
+const AI = preload("res://realtime/opponent.gd")
+const NEUTRAL = 3
+var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://realtime/balance.json"))
+var sites := {}
+var squads := []
+var actors := []
+var flashes := []
+var elapsed := 0.0
+var result := ""
+var difficulty := 1
+var background: String
+var bots := true
+
+func start(id: String, faction: int, level: int):
+	var city := Maps.read(id)
+	background = city.background
+	difficulty = level
+	sites.clear()
+	squads.clear()
+	actors.clear()
+	flashes.clear()
+	result = ""
+	elapsed = 0
+	for i in 3:
+		actors.append({"type": (i+faction)%3, "energy":rules.energy.initial,
+			"next":rules.bot_interval[level]+i*0.35, "grown":0, "captures":0, "sent":0})
+	for site in city.buildings:
+		site.pos = (site.pos - Vector2(247,82))*Vector2(1280.0/1015,644.0/618)
+		site.progress = 0.0
+		site.base = site.owner != NEUTRAL
+		sites[site.id] = site
+
+func stats(actor: int) -> Dictionary:
+	return rules.factions[actors[actor].type]
+
+func command(actor: int, data: Dictionary) -> bool:
+	if result or data.get("kind") != "dispatch" or not data.get("sources") is Array or not data.get("target") is String:
+		return false
+	var order := Orders.prepare(actor,data.sources,data.target,sites)
+	if order.is_empty() or order.target in order.sources:
+		return false
+	for id in order.sources:
+		if sites[id].power <= 0:
+			return false
+	for id in order.sources:
+		var s: Dictionary = sites[id]
+		var count := clampi(ceili(s.power*rules.dispatch_fraction),1,s.power)
+		s.power -= count
+		actors[actor].sent += count
+		squads.append({"owner":actor,"power":count,"pos":s.pos,"target":order.target})
+	return true
+
+func strength(group: Dictionary, field: String) -> float:
+	return 1.0 if group.owner == NEUTRAL else stats(group.owner)[field]
+
+func duel(a: Dictionary, b: Dictionary, field: String):
+	var x := strength(a,"attack")
+	var y := strength(b,field)
+	var difference: float = a.power*x - b.power*y
+	a.power = maxi(0,ceili(difference/x - 0.000001))
+	b.power = maxi(0,ceili(-difference/y - 0.000001))
+
+func arrive(group: Dictionary):
+	var site: Dictionary = sites[group.target]
+	if site.owner != group.owner:
+		duel(group,site,"defense")
+		flashes.append({"pos":site.pos,"age":0.0,"art":"fire"})
+		if group.power > 0:
+			site.owner = group.owner
+			site.progress = 0.0
+			actors[group.owner].captures += 1
+	site.power += group.power
+	group.power = 0
+
+func tick(dt: float):
+	if result:
+		return
+	elapsed += dt
+	for fx in flashes:
+		fx.age += dt
+	flashes = flashes.filter(func(f): return f.age < 0.8)
+	for s in sites.values():
+		if s.owner == NEUTRAL:
+			continue
+		s.progress += stats(s.owner).growth*dt
+		var growth := floori(s.progress)
+		s.power += growth
+		s.progress -= growth
+		actors[s.owner].grown += growth
+	for i in 3:
+		var a: Dictionary = actors[i]
+		a.energy = minf(rules.energy.limit,a.energy+rules.energy.per_second*dt)
+		if bots and i > 0 and elapsed >= a.next:
+			AI.play(self,i)
+			a.next = elapsed + rules.bot_interval[difficulty]
+	for q in squads:
+		q.pos = q.pos.move_toward(sites[q.target].pos,dt*stats(q.owner).speed)
+	for i in squads.size():
+		var a: Dictionary = squads[i]
+		for j in range(i+1,squads.size()):
+			var b: Dictionary = squads[j]
+			if a.power and b.power and a.owner != b.owner and a.pos.distance_to(b.pos) <= rules.contact_distance:
+				duel(a,b,"attack")
+				flashes.append({"pos":a.pos,"age":0.0,"art":"fire"})
+	for q in squads:
+		if q.power and q.pos == sites[q.target].pos:
+			arrive(q)
+	squads = squads.filter(func(q): return q.power > 0)
+	var alive := {}
+	for item in sites.values()+squads:
+		if item.owner != NEUTRAL:
+			alive[item.owner] = true
+	if not alive.has(0):
+		result = "Поражение"
+	elif alive.size() == 1:
+		result = "Победа"
