@@ -99,7 +99,7 @@ func _physics_process(dt):
 	elif screen == "battle":
 		game.tick(dt)
 		for f in game.flashes:
-			if f.age==0.0 and f.get("kind")!="overflow":
+			if f.age==0.0 and f.get("kind") not in ["overflow","bonus"]:
 				sound.cue(f.get("kind","magic"))
 		if selected:
 			selected = selected.filter(func(id): return game.sites[id].owner == 0)
@@ -125,7 +125,7 @@ func hit(p: Vector2) -> String:
 	return key
 
 func dispatch(target: String):
-	var sources := selected.filter(func(id): return id != target and game.sites[id].owner==0 and game.sites[id].power > 0)
+	var sources := selected.filter(func(id): return id != target and game.sites[id].owner==0 and game.available(game.sites[id]) > 0)
 	if endpoint.send({"kind":"dispatch","sources":sources,"target":target}):
 		sound.cue("order")
 	selected.clear()
@@ -349,9 +349,10 @@ func menu():
 	panel(Rect2(75,148,597,501),Color("081522cd"))
 	say(f.name.to_upper(),373,194,35,GOLD)
 	art(portraits[faction],Vector2(253,370),259)
-	for j in 3:
-		say(["Атака","Скорость","Прирост"][j],505,270+j*79,17,MUTED)
-		say(["× %.2f"%f.attack,"%d пикс./с"%f.speed,"%.2f / с"%f.growth][j],505,302+j*79,22,MINT)
+	var values := [f.attack*100,f.speed,f.growth*100,f.defense*100,game.rules.buildings.capacity_percent[faction]]
+	for j in 5:
+		say(["Атака","Скорость","Прирост","Защита","Вместимость"][j],505,245+j*60,16,MUTED)
+		say("%d%%"%roundi(values[j]),505,270+j*60,20,MINT)
 	for i in 3:
 		button("f_%d"%i,game.rules.factions[i].name,98+i*188,564,175,54,i==faction)
 	say("ЗОМБИ   •   ОБОРОТНИ   •   ВАМПИРЫ",944,171,21,GOLD)
@@ -444,8 +445,34 @@ func brush(a: Vector2, b: Vector2):
 		if hit(point)==s.id:
 			selected.append(s.id)
 
-func soldier(team: int, race: int) -> String:
-	return tinted("res://realtime/art/unit%d.png"%race,COLORS[team],true)
+func soldier(team: int, race: int, form := Vector2i.ZERO) -> String:
+	return tinted("res://realtime/units/%d_%d_%d.png"%[form.x,race,form.y],COLORS[team],true)
+
+func march(q: Dictionary):
+	var goal: Vector2 = game.sites[q.target].pos
+	var left: bool = goal.x<q.pos.x
+	var race: int = game.actors[q.owner].type
+	var form := game.form(q)
+	var air := form.x==1
+	var sprite := soldier(q.owner,race,form)
+	var distance: float = minf(q.pos.distance_to(goal),q.pos.distance_to(q.get("origin",q.pos+Vector2(60,0))))
+	var scale_in := smoothstep(0,32,distance)
+	var h: float = (33+form.y*2)*(0.55+0.45*scale_in)
+	for i in mini(1 if quality==0 else 3,q.power):
+		var phase := game.elapsed*(13 if air else 17)+i*2.1
+		var foot: Vector2 = q.pos+Vector2([0,-19,19][i],[-12,0,0][i])*scale_in
+		var lift := (15+sin(phase*0.5)*3 if air else absf(sin(phase))*2.5)*scale_in
+		art("res://realtime/art/shade.svg",foot,11,false,scale_in)
+		gait(sprite,foot-Vector2(0,h*0.5+lift),h,left,phase,air,race,0.35+0.65*scale_in)
+	badge(q.pos-Vector2(0,80 if air else 64),q.owner,q.power)
+	for shot in q.get("shots",[]):
+		var tower: Dictionary = game.sites[shot.source]
+		var start: Vector2 = tower.pos-Vector2(0,size_of(tower).y*0.78)
+		var end: Vector2 = q.pos-Vector2(0,32 if air else 17)
+		var t: float = 1.0-shot.left/game.rules.buildings.stone.flight
+		var center := start.lerp(end,t)-Vector2(0,104*t*(1-t))
+		stroke(center,center-start.direction_to(end)*10,Color(COLORS[shot.actor],0.65),3)
+		art("boulder",center,16)
 
 func promote_rect(s: Dictionary) -> Rect2:
 	return Rect2(s.pos+Vector2(26,-38),Vector2(30,34))
@@ -484,6 +511,9 @@ func building(s: Dictionary):
 	var tex := path if race==3 else tinted(path,COLORS[s.owner])
 	art(tex,s.pos+Vector2(0,10-size.y/2),size.y)
 	badge(s.pos+Vector2(0,13),s.owner,s.power)
+	if s.bonus>0:
+		var y: float = maxf(20,s.pos.y-size.y-6)
+		say("?",s.pos.x,y,31+roundi(2*sin(game.elapsed*4)),GOLD)
 	if s.rank:
 		say(["","I","II","III"][s.rank],s.pos.x-32,s.pos.y+12,13,GOLD)
 	if s.remaining>0:
@@ -497,7 +527,7 @@ func building(s: Dictionary):
 func field():
 	art(game.background,CENTER,720,false,1,1280)
 	for site in game.buildings:
-		if game.kind(site)==3:
+		if game.kind(site) in [3,4]:
 			electric_field(site.pos,game.radius(site),COLORS[site.owner],game.elapsed)
 	var upgrade := promote_at(pointer) if not pressed and not ritual and screen=="battle" else {}
 	var hover := hit(pointer) if screen=="battle" else ""
@@ -514,15 +544,29 @@ func field():
 	for s in game.buildings:
 		building(s)
 	for q in game.squads:
-		var left: bool = game.sites[q.target].pos.x<q.pos.x
-		for i in mini(1 if quality==0 else 3,q.power):
-			var offset := Vector2([0,-16,16][i],[-12,0,0][i]+sin(game.elapsed*17+i)*2.1)
-			art(soldier(q.owner,game.actors[q.owner].type),q.pos+offset+Vector2(0,-17),39,left)
-		badge(q.pos+Vector2(0,-59),q.owner,q.power)
+		march(q)
 	for f in game.flashes:
+		if f.get("kind")=="throw":
+			continue
+		if f.get("kind")=="bonus":
+			say("+%d"%f.extra,f.pos.x,f.pos.y-45-f.age*50,24,GOLD)
+			continue
+		if f.get("fallen",{}):
+			var lost: Dictionary = f.fallen
+			var drop := clampf(f.age/0.55,0,1)
+			var body := soldier(lost.owner,game.actors[lost.owner].type,lost.form)
+			var height := (34.0 if f.air else 19.0)*(1.0-drop*drop)
+			art(body,f.pos-Vector2(0,height),38-14*drop,lost.left,1-drop)
+		if f.get("kind")=="stone":
+			var hit_pos: Vector2 = f.pos-Vector2(0,32 if f.air else 17)
+			for i in 5:
+				var pos: Vector2 = hit_pos+Vector2.RIGHT.rotated(-PI*(i+1)/6)*f.age*70+Vector2(0,f.age*f.age*85)
+				art("boulder",pos,8,false,1-f.age/0.8)
+			say("−%d"%f.damage,hit_pos.x+20,hit_pos.y-20-f.age*35,16,COLORS[f.actor])
+			continue
 		if f.get("kind")=="zap":
 			var tower: Dictionary = game.sites[f.source]
-			bolt(tower.pos+Vector2(0,20-size_of(tower).y),f.pos-Vector2(0,22),COLORS[f.actor],f.age)
+			bolt(tower.pos+Vector2(0,20-size_of(tower).y),f.pos-Vector2(0,36 if f.air else 22),COLORS[f.actor],f.age)
 			say("−%d"%f.damage,f.pos.x+23,f.pos.y-34-f.age*35,15,COLORS[f.actor])
 			continue
 		if f.get("kind")=="overflow":
@@ -727,9 +771,9 @@ func clash(f: Dictionary):
 	if quality>0 and t<0.58:
 		var step := Vector2(33-22*strike,9*strike)
 		var opacity := 1.0-smoothstep(0.22,0.58,t)
-		art(soldier(f.team,f.unit),p-step,46,false,opacity)
+		art(soldier(f.team,f.unit,f.form),p-step,46,false,opacity)
 		if f.has("foe"):
-			art(soldier(f.enemy,f.foe),p+Vector2(step.x,-step.y),46,true,opacity)
+			art(soldier(f.enemy,f.foe,f.other),p+Vector2(step.x,-step.y),46,true,opacity)
 	if t>0.1:
 		art("fire",p-Vector2(0,22*t),30+54*sin(t*PI),false,alpha)
 	if quality==2 and t>0.18:

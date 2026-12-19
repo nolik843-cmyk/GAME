@@ -47,6 +47,8 @@ func start(id: String, faction: int, level: int, rivals := [], upgrades := {}, c
 	set_modifiers(upgrades)
 	for site in city.buildings:
 		site.pos = (site.pos - Vector2(247,82))*Vector2(1280.0/1015,644.0/618)
+		site.initial = site.power
+		site.bonus = 0
 		site.progress = 0.0
 		if site.owner >= actors.size():
 			site.owner = NEUTRAL
@@ -56,6 +58,11 @@ func start(id: String, faction: int, level: int, rivals := [], upgrades := {}, c
 		site.reload = 0.0
 		sites[site.id] = site
 		buildings.append(site)
+	# Пустой вариант оставляет карту без бонуса. Число фиксируется до сохранения.
+	var eligible := buildings.filter(func(b): return b.owner==NEUTRAL)
+	var pick := randi_range(0,eligible.size())
+	if pick<eligible.size():
+		eligible[pick].bonus=randi_range(int(rules.neutral.bonus_min),int(rules.neutral.bonus_max))
 
 func stats(actor: int) -> Dictionary:
 	return player_stats if actor==0 else rules.factions[actors[actor].type]
@@ -76,8 +83,11 @@ func rate(site: Dictionary, offset := 0) -> float:
 func price(site: Dictionary) -> int:
 	return int(rules.buildings.cost[kind(site)][site.rank])
 
+func weapon(site: Dictionary) -> Dictionary:
+	return rules.buildings.stone if kind(site)==4 else rules.buildings.electric
+
 func radius(site: Dictionary) -> float:
-	var e: Dictionary = rules.buildings.electric
+	var e := weapon(site)
 	return lerpf(e.min_radius,e.max_radius,minf(1,site.power/e.max_power))
 
 func defend(site: Dictionary, dt: float):
@@ -97,17 +107,71 @@ func defend(site: Dictionary, dt: float):
 			best=distance
 			nearest=q
 	if nearest:
-		var e: Dictionary = rules.buildings.electric
-		var damage := mini(nearest.power,int(e.damage[site.rank]))
-		nearest.power -= damage
+		var e := weapon(site)
 		site.reload=e.period[site.rank]
-		flashes.append({"kind":"zap","actor":site.owner,"source":site.id,"pos":nearest.pos,"age":0.0,"damage":damage})
+		var damage := int(e.damage[site.rank])
+		if kind(site)==4:
+			# Снаряд привязан к конкретному отряду, не переносится на его соседей.
+			var shots: Array = nearest.get_or_add("shots",[])
+			shots.append({"source":site.id,"actor":site.owner,"left":e.flight,"damage":damage})
+			flashes.append({"kind":"throw","age":0.0})
+		else:
+			damage=mini(nearest.power,damage)
+			nearest.power-=damage
+			flashes.append({"kind":"zap","actor":site.owner,"source":site.id,"pos":nearest.pos,"age":0.0,"damage":damage,
+				"air":flying(nearest),"fallen":fallen(nearest)})
+
+func fallen(q: Dictionary) -> Dictionary:
+	if q.power>0:
+		return {}
+	return {"owner":q.owner,"form":form(q),"left":sites[q.target].pos.x<q.pos.x}
+
+func resolve_stones(dt: float):
+	for q in squads:
+		if not q.has("shots"):
+			continue
+		for i in range(q.shots.size()-1,-1,-1):
+			var shot: Dictionary = q.shots[i]
+			shot.left-=dt
+			if shot.left>0.000001:
+				continue
+			q.shots.remove_at(i)
+			if q.power<=0:
+				break
+			var damage := mini(shot.damage,q.power)
+			q.power-=damage
+			flashes.append({"kind":"stone","actor":shot.actor,"pos":q.pos,"age":0.0,"damage":damage,"air":flying(q),"fallen":fallen(q)})
+
+func recover(site: Dictionary, dt: float):
+	if site.power>=site.initial:
+		site.progress=0.0
+		return
+	for q in squads:
+		if q.power>0 and q.target==site.id and q.pos.distance_to(site.pos)<=rules.neutral.approach:
+			return
+	site.progress+=dt
+	var count := floori(site.progress+0.000001)
+	site.power=mini(site.initial,site.power+count)
+	site.progress=0.0 if site.power==site.initial else maxf(0,site.progress-count)
+
+func available(site: Dictionary) -> int:
+	if kind(site) in [3,4]:
+		return floori(site.power*0.75)
+	return ceili(site.power*rules.dispatch_fraction)
+
+func flying(group: Dictionary) -> bool:
+	return kind(group)==5 if group.has("sprite") else group.get("air",false)
+
+func speed(group: Dictionary) -> float:
+	return stats(group.owner).speed*(rules.flight.speed if flying(group) else 1.0)
 
 func advance(site: Dictionary, dt: float):
 	var blocked: float = maxf(site.remaining,site.reload)
-	if kind(site)==3:
+	if kind(site) in [3,4]:
 		defend(site,dt)
 	if site.owner==NEUTRAL:
+		if site.reload==0 and blocked<dt:
+			recover(site,dt-blocked)
 		return
 	if site.remaining>0:
 		site.remaining=maxf(0,site.remaining-dt)
@@ -139,16 +203,17 @@ func command(actor: int, data: Dictionary) -> bool:
 	var order := Orders.prepare(actor,data.sources,data.target,sites)
 	if order.is_empty() or order.target in order.sources:
 		return false
-	for id in order.sources:
-		if sites[id].power <= 0:
-			return false
+	var sent := false
 	for id in order.sources:
 		var s: Dictionary = sites[id]
-		var count := clampi(ceili(s.power*rules.dispatch_fraction),1,s.power)
+		var count := available(s)
+		if count<=0:
+			continue
+		sent=true
 		s.power -= count
 		actors[actor].sent += count
-		squads.append({"owner":actor,"rank":s.rank,"power":count,"pos":s.pos,"target":order.target})
-	return true
+		squads.append({"owner":actor,"air":flying(s),"origin":s.pos,"rank":s.rank,"power":count,"pos":s.pos,"target":order.target})
+	return sent
 
 func preview(actor: int, key: String, pos: Vector2) -> bool:
 	if result or actor not in range(actors.size()) or not rules.rituals.has(key):
@@ -157,7 +222,10 @@ func preview(actor: int, key: String, pos: Vector2) -> bool:
 	return true
 
 func strength(group: Dictionary, field: String) -> float:
-	return 1.0 if group.owner == NEUTRAL else stats(group.owner)[field]*rules.buildings[field][group.get("rank",0)]
+	if group.owner==NEUTRAL:
+		return 1.0
+	var factor: float = stats(group.owner)[field]*rules.buildings[field][group.get("rank",0)]
+	return factor*rules.flight.attack if field=="attack" and flying(group) else factor
 
 func duel(a: Dictionary, b: Dictionary, field: String):
 	var x := strength(a,"attack")
@@ -170,7 +238,9 @@ func arrive(group: Dictionary):
 	var site: Dictionary = sites[group.target]
 	if site.owner != group.owner:
 		duel(group,site,"defense")
-		flashes.append({"pos":site.pos,"age":0.0,"art":"fire","team":group.owner,"unit":actors[group.owner].type,
+		if site.owner==NEUTRAL:
+			site.progress=0.0
+		flashes.append({"pos":site.pos,"age":0.0,"art":"fire","team":group.owner,"form":form(group),"unit":actors[group.owner].type,
 			"kind":"capture" if group.power>0 else "impact","target":site.id})
 		if group.power > 0:
 			site.owner = group.owner
@@ -178,6 +248,12 @@ func arrive(group: Dictionary):
 			site.rank=0
 			site.remaining=0.0
 			site.reload=0.0
+			if site.bonus>0:
+				var extra := mini(site.bonus,maxi(0,capacity(site)-group.power))
+				group.power+=extra
+				site.bonus=0
+				if extra>0:
+					flashes.append({"kind":"bonus","pos":site.pos,"age":0.0,"actor":site.owner,"extra":extra})
 			group.power=mini(group.power,capacity(site))
 			actors[group.owner].captures += 1
 	elif site.power>=capacity(site):
@@ -188,6 +264,9 @@ func arrive(group: Dictionary):
 	site.power += group.power
 	group.power = 0
 
+func form(q: Dictionary) -> Vector2i:
+	return Vector2i(int(flying(q)),q.get("rank",0))
+
 func tick(dt: float):
 	if result:
 		return
@@ -196,6 +275,7 @@ func tick(dt: float):
 		flashes[i].age += dt
 		if flashes[i].age>=0.8:
 			flashes.remove_at(i)
+	resolve_stones(dt)
 	var alive := 0
 	for s in buildings:
 		advance(s,dt)
@@ -214,7 +294,7 @@ func tick(dt: float):
 		check_result(alive)
 		return
 	for q in squads:
-		q.pos = q.pos.move_toward(sites[q.target].pos,dt*stats(q.owner).speed)
+		q.pos = q.pos.move_toward(sites[q.target].pos,dt*speed(q))
 	for i in squads.size():
 		var a: Dictionary = squads[i]
 		for j in range(i+1,squads.size()):
@@ -222,7 +302,7 @@ func tick(dt: float):
 			if a.power and b.power and a.owner != b.owner and a.pos.distance_squared_to(b.pos) <= rules.contact_distance*rules.contact_distance:
 				duel(a,b,"attack")
 				flashes.append({"pos":a.pos.lerp(b.pos,0.5),"age":0.0,"art":"fire","kind":"impact",
-					"team":a.owner,"enemy":b.owner,"unit":actors[a.owner].type,"foe":actors[b.owner].type})
+					"form":form(a),"other":form(b),"team":a.owner,"enemy":b.owner,"unit":actors[a.owner].type,"foe":actors[b.owner].type})
 	for q in squads:
 		if q.power and q.pos == sites[q.target].pos:
 			arrive(q)

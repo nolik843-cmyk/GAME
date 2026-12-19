@@ -1,6 +1,6 @@
 extends Node
 
-const CUES = ["click","order","impact","capture","magic","victory","defeat","count","zap"]
+const CUES = ["click","order","impact","capture","magic","victory","defeat","count","zap","stone","throw"]
 var music := AudioStreamPlayer.new()
 var bank := {}
 var voices := []

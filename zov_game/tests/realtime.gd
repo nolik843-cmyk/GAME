@@ -44,6 +44,7 @@ func run():
 			check(s.actors[0].type==faction,"Фракция")
 			check(not s.command(0,{"kind":"dispatch","sources":["start_0","start_1"],"target":"site_3"}) and home.power==10,"Чужая база")
 			s.sites.site_3.power = 4
+			s.sites.site_3.initial = 4
 			check(s.command(0,{"kind":"dispatch","sources":["start_0"],"target":"site_3"}) and home.power==0,"Выход")
 			for n in 1000:
 				s.tick(1.0/60)

@@ -43,22 +43,36 @@ static func restore(path := PATH) -> Dictionary:
 			return {}
 	if state.sites.size()!=data[4].size():
 		return {}
+	var bonuses := 0
 	for id in state.sites:
 		var b = data[4].get(id)
 		if not b is Dictionary:
 			return {}
-		b.merge({"rank":0,"remaining":0.0,"reload":0.0})
+		b.merge({"bonus":0,"initial":state.sites[id].initial,"rank":0,"remaining":0.0,"reload":0.0})
+		if not b.bonus is int or b.bonus<0 or b.initial!=state.sites[id].initial or not b.progress is float or not is_finite(b.progress):
+			return {}
+		if b.bonus>0:
+			bonuses+=1
+			if b.owner!=3 or bonuses>1 or b.bonus<state.rules.neutral.bonus_min or b.bonus>state.rules.neutral.bonus_max:
+				return {}
 		if b.rank not in range(4) or not b.remaining is float or not b.reload is float:
 			return {}
 		if not is_finite(b.remaining) or not is_finite(b.reload) or b.remaining<0 or b.reload<0 or (b.rank==3 and b.remaining>0):
 			return {}
 		if not compatible(state.sites[id],b) or (b.owner!=3 and b.owner not in range(count)) or b.power<0 or b.id!=id:
 			return {}
-		for key in ["power","owner","progress","rank","remaining","reload"]:
+		for key in ["bonus","power","owner","progress","rank","remaining","reload"]:
 			state.sites[id][key]=b[key]
 	for q in data[5]:
 		if not compatible({"power":0,"pos":Vector2.ZERO,"owner":0,"target":""},q) or q.owner not in range(count) or not state.sites.has(q.target) or q.power<=0 or q.get("rank",0) not in range(4):
 			return {}
+		if not q.get("air",false) is bool or not q.get("origin",q.pos) is Vector2 or not q.get("shots",[]) is Array:
+			return {}
+		for shot in q.get("shots",[]):
+			if not compatible({"source":"","actor":0,"damage":0,"left":0.0},shot) or not state.sites.has(shot.source):
+				return {}
+			if shot.actor not in [0,1,2,3] or shot.damage<=0 or not is_finite(shot.left) or shot.left<=0:
+				return {}
 	state.actors=data[3]
 	if data.size()==9:
 		if not data[7] is String or not data[7].is_valid_identifier() or not data[8] is Dictionary:

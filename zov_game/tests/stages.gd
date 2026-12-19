@@ -26,6 +26,8 @@ func run():
 	ui.prepare()
 	ui.screen="battle"
 	var s=ui.game
+	for b in s.buildings:
+		b.bonus=0
 	s.bots=false
 	for k in 7:
 		for race in 4:
@@ -86,6 +88,7 @@ func run():
 	s.squads.clear()
 	var small=s.sites.site_3
 	small.owner=0
+	small.bonus=0
 	small.power=10
 	var upgrade={"kind":"upgrade","target":small.id}
 	check(not s.command(1,upgrade),"Чужая постройка")
@@ -115,7 +118,7 @@ func run():
 		check(small.power==140,"Переполнение")
 	check(s.command(2,upgrade),"Начало улучшения")
 	s.arrive({"target":small.id,"power":200,"owner":0})
-	check(small.remaining==0 and small.power==70,"Срыв модернизации")
+	check(small.remaining==0 and small.power==49,"Срыв модернизации")
 	tower.owner=0
 	tower.power=0
 	tower.reload=0.0

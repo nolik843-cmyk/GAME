@@ -5,12 +5,12 @@ static func send(s, actor: int, ids: Array, target: String) -> bool:
 	return s.command(actor,{"kind":"dispatch","sources":ids,"target":target})
 
 static func eta(s, q: Dictionary) -> float:
-	return q.pos.distance_to(s.sites[q.target].pos)/s.stats(q.owner).speed
+	return q.pos.distance_to(s.sites[q.target].pos)/s.speed(q)
 
 # Closest approach on the two finite trajectories, before either reaches its site.
 static func intercept(s, actor: int, source, enemy) -> bool:
-	var speed: float = s.stats(actor).speed
-	var velocity: Vector2 = enemy.pos.direction_to(s.sites[enemy.target].pos)*s.stats(enemy.owner).speed
+	var speed: float = s.speed(source)
+	var velocity: Vector2 = enemy.pos.direction_to(s.sites[enemy.target].pos)*s.speed(enemy)
 	var gap: Vector2 = source.pos-enemy.pos
 	for goal in s.sites.values():
 		if goal.owner==actor:
@@ -32,7 +32,6 @@ static func projected(s, site: Dictionary, seconds: float) -> float:
 
 static func play(s,actor: int):
 	var level: int = s.difficulty
-	var stats: Dictionary = s.stats(actor)
 	var free := []
 	var incoming := []
 	var targeted := {}
@@ -73,20 +72,20 @@ static func play(s,actor: int):
 			free.sort_custom(func(a,c):return a.pos.distance_to(b.pos)<c.pos.distance_to(b.pos))
 			var help := []
 			for donor in free:
-				if donor.pos.distance_to(b.pos)/stats.speed>=time:
+				if donor.pos.distance_to(b.pos)/s.speed(donor)>=time:
 					break
 				help.append(donor.id)
-				defenders+=donor.power
+				defenders+=s.available(donor)
 				if defenders*s.strength(b,"defense")>danger or level<2:
 					break
 			if help and send(s,actor,help,b.id):
 				return
-		elif incoming.size()==1 and b.power*s.strength(b,"attack")>danger+4-level:
+		elif incoming.size()==1 and s.available(b)*s.strength(b,"attack")>danger+4-level:
 			if intercept(s,actor,b,q):
 				return
 		if level>=3:
 			for donor in free:
-				if donor.power*s.strength(donor,"attack")>danger and intercept(s,actor,donor,q):
+				if s.available(donor)*s.strength(donor,"attack")>danger and intercept(s,actor,donor,q):
 					return
 
 	var best := INF
@@ -106,7 +105,7 @@ static func play(s,actor: int):
 		var force := 0.0
 		for source in free:
 			var distance: float = source.pos.distance_to(target.pos)
-			var travel: float = distance/stats.speed
+			var travel: float = distance/s.speed(source)
 			var defense: float = target.power
 			if target.owner!=s.NEUTRAL:
 				defense = projected(s,target,travel)*s.strength(target,"defense")
@@ -114,7 +113,7 @@ static func play(s,actor: int):
 				for moving in s.squads:
 					if moving.target==target.id and eta(s,moving)<travel:
 						defense+=moving.power if moving.owner==target.owner else 0
-			var power: float = source.power*s.strength(source,"attack")
+			var power: float = s.available(source)*s.strength(source,"attack")
 			if power>defense and force<=defense:
 				group.clear()
 				force=0

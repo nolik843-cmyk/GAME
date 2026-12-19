@@ -67,7 +67,7 @@ func run():
 	var s := Session.new()
 	s.start("rail_yard",0,2,[0],p.bonuses())
 	check(s.stats(0).attack>s.stats(1).attack and s.stats(0).defense>s.stats(1).defense,"Только игрок")
-	check(old.stats(0).speed==118 and s.stats(0).speed>118,"Старый бой")
+	check(old.stats(0).speed==120 and s.stats(0).speed>120,"Старый бой")
 	check(Save.save(s,"rail_yard",slot) and Save.restore(slot).session.stats(0)==s.stats(0),"Снимок навыков")
 	s.bots=false
 	s.command(0,{"kind":"dispatch","sources":["start_0"],"target":"start_1"})
