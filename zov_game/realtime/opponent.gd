@@ -25,6 +25,11 @@ static func intercept(s, actor: int, source, enemy) -> bool:
 			return send(s,actor,[source.id],goal.id)
 	return false
 
+static func projected(s, site: Dictionary, seconds: float) -> float:
+	var active := maxf(0,seconds-maxf(site.remaining,site.reload))
+	var room := maxi(0,s.capacity(site)-site.power)
+	return site.power+mini(room,floori(site.progress+s.rate(site)*active))
+
 static func play(s,actor: int):
 	var level: int = s.difficulty
 	var stats: Dictionary = s.stats(actor)
@@ -56,15 +61,15 @@ static func play(s,actor: int):
 		var b = s.sites[q.target]
 		var time := eta(s,q)
 		var danger := 0.0
-		var defenders: float = b.power+floorf(stats.growth*time)
+		var defenders: float = projected(s,b,time)
 		for other in s.squads:
 			if other.target!=b.id or eta(s,other)>time+0.01:
 				continue
 			if other.owner==actor:
 				defenders+=other.power
 			else:
-				danger+=other.power*s.stats(other.owner).attack
-		if danger >= defenders*stats.defense:
+				danger+=other.power*s.strength(other,"attack")
+		if danger >= defenders*s.strength(b,"defense"):
 			free.sort_custom(func(a,c):return a.pos.distance_to(b.pos)<c.pos.distance_to(b.pos))
 			var help := []
 			for donor in free:
@@ -72,16 +77,16 @@ static func play(s,actor: int):
 					break
 				help.append(donor.id)
 				defenders+=donor.power
-				if defenders*stats.defense>danger or level<2:
+				if defenders*s.strength(b,"defense")>danger or level<2:
 					break
 			if help and send(s,actor,help,b.id):
 				return
-		elif incoming.size()==1 and b.power*stats.attack>danger+4-level:
+		elif incoming.size()==1 and b.power*s.strength(b,"attack")>danger+4-level:
 			if intercept(s,actor,b,q):
 				return
 		if level>=3:
 			for donor in free:
-				if donor.power*stats.attack>danger and intercept(s,actor,donor,q):
+				if donor.power*s.strength(donor,"attack")>danger and intercept(s,actor,donor,q):
 					return
 
 	var best := INF
@@ -104,13 +109,12 @@ static func play(s,actor: int):
 			var travel: float = distance/stats.speed
 			var defense: float = target.power
 			if target.owner!=s.NEUTRAL:
-				var foe: Dictionary = s.stats(target.owner)
-				defense = (defense+floorf(foe.growth*travel))*foe.defense
+				defense = projected(s,target,travel)*s.strength(target,"defense")
 			if level>=3:
 				for moving in s.squads:
 					if moving.target==target.id and eta(s,moving)<travel:
 						defense+=moving.power if moving.owner==target.owner else 0
-			var power: float = source.power*stats.attack
+			var power: float = source.power*s.strength(source,"attack")
 			if power>defense and force<=defense:
 				group.clear()
 				force=0

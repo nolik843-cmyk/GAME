@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="80" viewBox="0 0 36 40">
+<defs>
+<linearGradient id="rim" x2="0" y2="1"><stop stop-color="#fff4ba"/><stop offset=".5" stop-color="#ad7746"/><stop offset="1" stop-color="#f8db94"/></linearGradient>
+<linearGradient id="gem" x2=".3" y2="1"><stop stop-color="#bfff82"/><stop offset="1" stop-color="#1ba346"/></linearGradient>
+</defs>
+<path d="M18 1L28 9L34 10L32 27L18 39L4 27L2 10L8 9Z" fill="url(#rim)" stroke="#060916" stroke-width="2"/>
+<path d="M18 5L30 13L29 25L18 35L7 25L6 13Z" fill="#121c26" stroke="#573c2b"/>
+<path d="M18 8L29 21L22 19V26L18 30L14 26V19L7 21Z" fill="url(#gem)" stroke="#dfffaa" stroke-width=".8"/>
+<path d="M18 10V28L21 25V17L25 18Z" fill="#079444"/>
+<path d="M5 12L9 12L7 16ZM31 12L27 12L29 16Z" fill="#fff5c3"/>
+</svg>

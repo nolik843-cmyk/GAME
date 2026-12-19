@@ -16,6 +16,8 @@ func fixture(level: int):
 	var s := Session.new()
 	s.start("rail_yard",0,level,[0])
 	s.bots=false
+	# Изолируем перехват от нейтральной ратуши на пути.
+	s.sites.site_4.pos=Vector2(687,250)
 	s.sites.start_1.pos=Vector2(200,100)
 	s.sites.start_0.pos=Vector2(800,100)
 	s.sites.start_0.power=17

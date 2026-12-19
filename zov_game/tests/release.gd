@@ -65,8 +65,8 @@ func run():
 		ui.recording=true
 		ui.frame.clear()
 		ui.render()
-		for prefix in ["home","altar"]:
-			check(ui.frame.any(func(row):return row[0]=="image" and row[5].ends_with(prefix+str(faction)+".png")),prefix)
+		for prefix in ["0_","1_","2_","3_","4_","5_","6_"]:
+			check(ui.frame.any(func(row):return row[0]=="image" and row[5].ends_with(prefix+str(faction)+"_0.png")),prefix)
 		ui.recording=false
 		for spell in ui.Spells:
 			var energy=s.actors[0].energy
@@ -85,7 +85,7 @@ func run():
 	check(s.result=="" and s.squads.size()==1,"Последний отряд в пути")
 	for i in 360:
 		s.tick(1.0/60)
-		if not s.flashes.is_empty():
+		if s.flashes.any(func(f):return f.get("kind")=="capture"):
 			break
 	check(s.sites.site_9.owner==0 and s.result=="","Возврат с захватом")
 	for i in 16:

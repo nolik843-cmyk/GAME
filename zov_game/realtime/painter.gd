@@ -33,7 +33,7 @@ func say(value, x: float, y: float, size := 18, color := WHITE):
 		draw_string(font,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
 func art(key: String, p: Vector2, height: float, flip := false, alpha := 1.0, width := 0.0):
-	var path := key if key.begins_with("res://") else "res://realtime/art/"+key+".png"
+	var path := key if key.contains("://") else "res://realtime/art/"+key+".png"
 	if not textures.has(path):
 		textures[path] = load(path)
 	var t: Texture2D = textures[path]
@@ -60,13 +60,61 @@ func mark(p: Vector2,c: Color):
 		if j%4 == 0:
 			stroke(p+a,p+a*1.16,c,2)
 
-func arrow(a: Vector2,b: Vector2):
+func arrow(a: Vector2,b: Vector2,team: Color):
 	var d := a.direction_to(b)
 	if a.distance_to(b)<73:
 		return
 	var end := b-d*36
 	for w in [7,4]:
-		var color := Color("0d2715") if w==7 else Color("8dfa35")
+		var color := Color("0d2715") if w==7 else team
 		stroke(a+d*35,end,color,w)
 		for side in [-1,1]:
 			stroke(end,end-d.rotated(0.44*side)*16,color,w)
+
+# Материалы и тени сохраняют исходную яркость. Перекрашиваем один раз на сочетание.
+func tinted(path: String, team: Color, unit := false) -> String:
+	var alias := "user://"+team.to_html(false)+"_"+path.get_file()
+	if not textures.has(alias):
+		if not textures.has(path):
+			textures[path]=load(path)
+		var img: Image = textures[path].get_image()
+		if img.is_compressed():
+			img.decompress()
+		for y in img.get_height():
+			for x in img.get_width():
+				var c := img.get_pixel(x,y)
+				if c.a<0.01:
+					continue
+				var weight := smoothstep(0.06,0.12,c.h)*(1-smoothstep(0.18,0.24,c.h))*smoothstep(0.28,0.65,c.s)*smoothstep(0.31,0.66,c.v)
+				if unit:
+					weight = smoothstep(0.06,0.38,c.v)*0.82
+				if weight>0:
+					var light := Color.from_hsv(team.h,maxf(0.62,team.s),c.v,c.a)
+					img.set_pixel(x,y,c.lerp(light,weight))
+		textures[alias]=ImageTexture.create_from_image(img)
+	if recording and not FileAccess.file_exists(alias):
+		textures[alias].get_image().save_png(alias)
+	return alias
+
+func electric_field(p: Vector2, radius: float, color: Color, time: float):
+	var last := p+Vector2(radius,0)
+	for i in range(1,65):
+		var pt := p+Vector2.RIGHT.rotated(TAU*i/64)*Vector2(radius,radius*0.5)
+		var pulse := pow(maxf(0,sin(i*TAU/16-time*3)),6)
+		stroke(last,pt,Color(color,0.12),6)
+		stroke(last,pt,Color(color,0.48+pulse*0.52),1.2+pulse)
+		last=pt
+
+func bolt(a: Vector2,b: Vector2,color: Color,age: float):
+	if age>0.34:
+		return
+	var last := a
+	var side := (b-a).normalized().orthogonal()
+	for i in range(1,11):
+		var pt := a.lerp(b,i/10.0)
+		if i<10:
+			pt+=side*7*sin(i*17.3+floor(age*25)*7)
+		stroke(last,pt,Color(color,0.23),9)
+		stroke(last,pt,color,4)
+		stroke(last,pt,WHITE,1.3)
+		last=pt

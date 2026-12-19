@@ -8,8 +8,9 @@ const Maps = preload("res://maps/catalog.gd")
 const Profile = preload("res://realtime/profile.gd")
 const Local = preload("res://network/local.gd")
 const Spells = preload("res://abilities/catalog.gd").LABELS
-const COLORS = [Color("81fa54"),Color("ff6c48"),Color("eb85ff"),Color("ccd2d7")]
-const NEUTRALS = ["house_small","house_large","highrise","tower_small","tower_question","ruins_question"]
+const PALETTE = [Color("81fa54"),Color("ff524b"),Color("589aff"),Color("ffdb39"),Color("be82ff"),Color("ff9237"),Color("47e7ef"),Color("ff83c1")]
+var teams := [0,1,4]
+var COLORS := [PALETTE[0],PALETTE[1],PALETTE[4],Color("c4cbd3")]
 const LEVELS = ["Очень лёгкий","Лёгкий","Средний","Сложный","Эксперт"]
 const CENTER = Vector2(640,360)
 var game := Session.new()
@@ -44,6 +45,7 @@ var last_screen := ""
 const QUALITY = ["Низкое","Среднее","Высокое"]
 
 func _ready():
+	choose_color(clampi(profile.get_stat("color",0),0,7))
 	get_tree().auto_accept_quit=false
 	add_child(sound)
 	music_volume=profile.get_stat("music",50)
@@ -81,7 +83,7 @@ func prepare():
 	pressed = ""
 	ritual = ""
 	receipt.clear()
-	game.start(map_id,faction,level,rivals,profile.bonuses())
+	game.start(map_id,faction,level,rivals,profile.bonuses(),teams)
 	screen = "count"
 	countdown = 4
 	buttons.clear()
@@ -97,7 +99,7 @@ func _physics_process(dt):
 	elif screen == "battle":
 		game.tick(dt)
 		for f in game.flashes:
-			if f.age==0.0:
+			if f.age==0.0 and f.get("kind")!="overflow":
 				sound.cue(f.get("kind","magic"))
 		if selected:
 			selected = selected.filter(func(id): return game.sites[id].owner == 0)
@@ -123,10 +125,10 @@ func hit(p: Vector2) -> String:
 	return key
 
 func dispatch(target: String):
-	var sources := selected.filter(func(id): return id != target and game.sites[id].power > 0)
+	var sources := selected.filter(func(id): return id != target and game.sites[id].owner==0 and game.sites[id].power > 0)
 	if endpoint.send({"kind":"dispatch","sources":sources,"target":target}):
 		sound.cue("order")
-		selected.clear()
+	selected.clear()
 	pressed = ""
 
 func _input(e):
@@ -161,6 +163,8 @@ func _input(e):
 		buttons.clear()
 		return
 	if e is InputEventMouseMotion:
+		if screen=="battle" and pressed:
+			brush(pointer,e.position)
 		pointer = e.position
 	if not e is InputEventMouseButton:
 		return
@@ -179,8 +183,17 @@ func _input(e):
 	if screen != "battle":
 		return
 	var id := hit(pointer)
+	if e.pressed and not ritual:
+		var candidate := promote_at(pointer)
+		if candidate:
+			if endpoint.send({"kind":"upgrade","target":candidate.id}):
+				cancel()
+				sound.cue("click")
+			return
 	if not e.pressed:
-		if pressed and id and id != pressed:
+		if pressed and not id:
+			cancel()
+		elif pressed and id and (id != pressed or (selected.size()>1 and not e.shift_pressed)):
 			dispatch(id)
 		pressed = ""
 		return
@@ -251,7 +264,10 @@ func action(key: String):
 		pending=""
 		return
 	pending=""
-	if key.begins_with("f_"):
+	if key.begins_with("color_"):
+		choose_color(int(key.right(1)))
+		profile.update("color",teams[0])
+	elif key.begins_with("f_"):
 		faction = int(key.right(1))
 		profile.update("faction",faction)
 	elif key.begins_with("map_"):
@@ -321,7 +337,7 @@ func menu():
 	for stat in boosts:
 		f[stat]*=boosts[stat]
 	panel(Rect2(48,28,1184,75))
-	art("unit%d"%faction,Vector2(101,65),63)
+	art(soldier(0,faction),Vector2(101,65),63)
 	buttons["profile"]=Rect2(48,28,272,75)
 	say(profile.get_stat("name","Игрок"),217,54,17,GOLD)
 	say("Профиль   •   Ур. %d   ›"%profile.level(),217,82,15,MINT)
@@ -361,14 +377,21 @@ func prep():
 	button("count","Соперников   ‹   %d   ›"%rivals.size(),853,132,319,46)
 	for n in rivals.size():
 		var y := 223+n*125
-		art("unit%d"%rivals[n],Vector2(898,y+29),76)
+		art(soldier(n+1,rivals[n]),Vector2(898,y+29),76)
 		say("Бот %d"%(n+1),1055,y-9,17,COLORS[n+1])
 		button("bot_%d"%n,"‹  "+game.rules.factions[rivals[n]].name+"  ›",947,y+12,223)
 	say("СЛОЖНОСТЬ СОПЕРНИКОВ",640,494,16,MUTED)
 	for n in 5:
 		button("level_%d"%n,LEVELS[n],106+216*n,519,202,46,n==level)
 	button("menu","Назад",106,606,320)
-	say("Игрок   •   "+game.rules.factions[faction].name,638,629,19,COLORS[0])
+	art(soldier(0,faction),Vector2(485,619),60)
+	say("Ваш цвет  •  "+game.rules.factions[faction].name,661,598,16,COLORS[0])
+	for j in PALETTE.size():
+		var rect := Rect2(531+j*33,619,26,26)
+		buttons["color_%d"%j]=rect
+		panel(rect,PALETTE[j],WHITE if j==teams[0] else Color("202e40"))
+		if j==teams[0]:
+			say("✓",rect.get_center().x,632,17)
 	button("start","В бой",853,606,319,48,true)
 
 func info():
@@ -404,43 +427,107 @@ func badge(p: Vector2,owner: int,count: int):
 	panel(Rect2(p.x-w/2,p.y-12,w,24),Color("101520"),COLORS[owner])
 	say(count,p.x,p.y,17,COLORS[owner])
 
+func choose_color(index: int):
+	var pool := range(PALETTE.size())
+	pool.erase(index)
+	pool.shuffle()
+	teams=[index,pool[0],pool[1]]
+	for n in 3:
+		COLORS[n]=PALETTE[teams[n]]
+
+func brush(a: Vector2, b: Vector2):
+	for s in game.buildings:
+		if s.owner!=0 or s.id in selected:
+			continue
+		var center: Vector2 = s.pos-Vector2(0,24)
+		var point := Geometry2D.get_closest_point_to_segment(center,a,b)
+		if hit(point)==s.id:
+			selected.append(s.id)
+
+func soldier(team: int, race: int) -> String:
+	return tinted("res://realtime/art/unit%d.png"%race,COLORS[team],true)
+
+func promote_rect(s: Dictionary) -> Rect2:
+	return Rect2(s.pos+Vector2(26,-38),Vector2(30,34))
+
+func promote_at(point: Vector2) -> Dictionary:
+	for s in game.buildings:
+		if s.owner==0 and s.rank<3 and s.remaining==0 and promote_rect(s).has_point(point):
+			return s
+	return {}
+
+func tooltip(s: Dictionary):
+	var b: Dictionary = game.rules.buildings
+	var k := game.kind(s)
+	var x: float = clampf(s.pos.x,176,1104)
+	var y: float = s.pos.y-148 if s.pos.y>218 else s.pos.y+88
+	panel(Rect2(x-166,y-56,332,112))
+	say("%s  •  %s"%[b.names[k],["I","II","III"][s.rank]],x,y-36,17,GOLD)
+	say("%d бойцов  •  %d с"%[game.price(s),b.seconds[s.rank]],x,y-12,16,MINT if s.power>=game.price(s) else Color("ff977c"))
+	say("Лимит %d → %d    Прирост %.2f → %.2f/с"%[game.capacity(s),game.capacity(s,1),game.rate(s),game.rate(s,1)],x,y+12,14)
+	say("Атака +%d%%    Защита +%d%%"%[roundi((b.attack[s.rank+1]-1)*100),roundi((b.defense[s.rank+1]-1)*100)],x,y+35,15,MUTED)
+
+func size_of(s: Dictionary) -> Vector2:
+	var k := game.kind(s)
+	var race: int = 3 if s.owner==3 else game.actors[s.owner].type
+	var tex: String = "res://realtime/houses/%d_%d_%d.png"%[k,race,s.rank]
+	if not textures.has(tex):
+		textures[tex]=load(tex)
+	var pixels: Vector2 = textures[tex].get_size()
+	var factor: float = 1+s.rank*0.09
+	return pixels*minf([78,88,68,76,67,86,88][k]*factor/pixels.x,minf(85*factor,s.pos.y+8)/pixels.y)
+
 func building(s: Dictionary):
-	var tex: String
-	var h: float = [71,85,101,70,94,63][s.sprite]
-	if s.owner == 3:
-		tex = "res://assets/neutral/"+NEUTRALS[s.sprite]+".png"
-	else:
-		var kind: int = game.actors[s.owner].type
-		if s.base:
-			tex = "res://assets/city/team_%d.png"%kind
-			h = 99
-		else:
-			tex = ("altar" if s.sprite>=3 else "home")+str(kind)
-	art(tex,s.pos+Vector2(0,12-h/2),h)
-	badge(s.pos+Vector2(0,11),s.owner,s.power)
+	var race: int = 3 if s.owner==3 else game.actors[s.owner].type
+	var path := "res://realtime/houses/%d_%d_%d.png"%[game.kind(s),race,s.rank]
+	var size := size_of(s)
+	var tex := path if race==3 else tinted(path,COLORS[s.owner])
+	art(tex,s.pos+Vector2(0,10-size.y/2),size.y)
+	badge(s.pos+Vector2(0,13),s.owner,s.power)
+	if s.rank:
+		say(["","I","II","III"][s.rank],s.pos.x-32,s.pos.y+12,13,GOLD)
+	if s.remaining>0:
+		var ratio: float = 1.0-s.remaining/game.rules.buildings.seconds[s.rank]
+		box(Rect2(s.pos.x-26,s.pos.y-9,52,7),INK)
+		box(Rect2(s.pos.x-25,s.pos.y-8,50*ratio,5),GOLD)
+	elif s.owner==0 and s.rank<3 and not ritual:
+		var icon := "promote" if s.power>=game.price(s) else "locked"
+		art("res://realtime/art/"+icon+".svg",promote_rect(s).get_center(),32)
 
 func field():
 	art(game.background,CENTER,720,false,1,1280)
+	for site in game.buildings:
+		if game.kind(site)==3:
+			electric_field(site.pos,game.radius(site),COLORS[site.owner],game.elapsed)
+	var upgrade := promote_at(pointer) if not pressed and not ritual and screen=="battle" else {}
 	var hover := hit(pointer) if screen=="battle" else ""
-	if hover:
+	if hover and not upgrade:
 		mark(game.sites[hover].pos,COLORS[game.sites[hover].owner])
 	for id in selected:
 		var p: Vector2 = game.sites[id].pos
 		mark(p,COLORS[0])
-		arrow(p,game.sites[hover].pos if hover else pointer)
+		arrow(p,game.sites[hover].pos if hover else pointer,COLORS[0])
 	if paths:
 		for q in game.squads:
 			if q.owner==0:
-				arrow(q.pos,game.sites[q.target].pos)
+				arrow(q.pos,game.sites[q.target].pos,COLORS[q.owner])
 	for s in game.buildings:
 		building(s)
 	for q in game.squads:
 		var left: bool = game.sites[q.target].pos.x<q.pos.x
 		for i in mini(1 if quality==0 else 3,q.power):
 			var offset := Vector2([0,-16,16][i],[-12,0,0][i]+sin(game.elapsed*17+i)*2.1)
-			art("unit%d"%game.actors[q.owner].type,q.pos+offset+Vector2(0,-17),39,left)
+			art(soldier(q.owner,game.actors[q.owner].type),q.pos+offset+Vector2(0,-17),39,left)
 		badge(q.pos+Vector2(0,-59),q.owner,q.power)
 	for f in game.flashes:
+		if f.get("kind")=="zap":
+			var tower: Dictionary = game.sites[f.source]
+			bolt(tower.pos+Vector2(0,20-size_of(tower).y),f.pos-Vector2(0,22),COLORS[f.actor],f.age)
+			say("−%d"%f.damage,f.pos.x+23,f.pos.y-34-f.age*35,15,COLORS[f.actor])
+			continue
+		if f.get("kind")=="overflow":
+			say("Нет места  −%d"%f.lost,f.pos.x,f.pos.y-55-f.age*30,16,GOLD)
+			continue
 		if f.has("kind"):
 			clash(f)
 			continue
@@ -448,6 +535,11 @@ func field():
 
 		if f.get("actor",0)>0:
 			say("Бот %d • %s (просмотр)"%[f.actor,Spells[f.ritual]],clampf(f.pos.x,155,1125),maxf(25,f.pos.y-98),14,COLORS[f.actor])
+
+	if upgrade:
+		tooltip(upgrade)
+	elif hover and selected and game.sites[hover].owner==0 and game.sites[hover].power>=game.capacity(game.sites[hover]):
+		say("Гарнизон полон. Подкрепление пропадёт",640,32,17,GOLD)
 
 func hud():
 	button("pause","Пауза",1159,12,107,36)
@@ -512,6 +604,13 @@ func checkpoint(save: bool):
 			notice = "Нет подходящего сохранения"
 		else:
 			game = slot.session
+			choose_color(game.actors[0].color)
+			for i in game.actors.size():
+				teams[i]=game.actors[i].color
+				COLORS[i]=PALETTE[teams[i]]
+			if game.actors.size()==2 and teams[2]==teams[1]:
+				teams[2]=range(8).filter(func(j): return j not in teams)[0]
+				COLORS[2]=PALETTE[teams[2]]
 			map_id = slot.id
 			level = game.difficulty
 			rivals = game.actors.slice(1).map(func(a): return a.type)
@@ -628,9 +727,9 @@ func clash(f: Dictionary):
 	if quality>0 and t<0.58:
 		var step := Vector2(33-22*strike,9*strike)
 		var opacity := 1.0-smoothstep(0.22,0.58,t)
-		art("unit%d"%f.unit,p-step,46,false,opacity)
+		art(soldier(f.team,f.unit),p-step,46,false,opacity)
 		if f.has("foe"):
-			art("unit%d"%f.foe,p+Vector2(step.x,-step.y),46,true,opacity)
+			art(soldier(f.enemy,f.foe),p+Vector2(step.x,-step.y),46,true,opacity)
 	if t>0.1:
 		art("fire",p-Vector2(0,22*t),30+54*sin(t*PI),false,alpha)
 	if quality==2 and t>0.18:

@@ -30,19 +30,34 @@ static func restore(path := PATH) -> Dictionary:
 		return {}
 	var count: int = data[3].size()
 	state.start(data[0],0,data[1],[1] if count==2 else [1,2])
+	var used := []
 	for i in count:
+		var actor = data[3][i]
+		if not actor is Dictionary:
+			return {}
+		actor.get_or_add("color",[0,1,4][i])
+		if actor.color not in range(8) or actor.color in used:
+			return {}
+		used.append(actor.color)
 		if not compatible(state.actors[i],data[3][i]) or data[3][i].type not in [0,1,2]:
 			return {}
 	if state.sites.size()!=data[4].size():
 		return {}
 	for id in state.sites:
 		var b = data[4].get(id)
+		if not b is Dictionary:
+			return {}
+		b.merge({"rank":0,"remaining":0.0,"reload":0.0})
+		if b.rank not in range(4) or not b.remaining is float or not b.reload is float:
+			return {}
+		if not is_finite(b.remaining) or not is_finite(b.reload) or b.remaining<0 or b.reload<0 or (b.rank==3 and b.remaining>0):
+			return {}
 		if not compatible(state.sites[id],b) or (b.owner!=3 and b.owner not in range(count)) or b.power<0 or b.id!=id:
 			return {}
-		for key in ["power","owner","progress"]:
+		for key in ["power","owner","progress","rank","remaining","reload"]:
 			state.sites[id][key]=b[key]
 	for q in data[5]:
-		if not compatible({"power":0,"pos":Vector2.ZERO,"owner":0,"target":""},q) or q.owner not in range(count) or not state.sites.has(q.target) or q.power<=0:
+		if not compatible({"power":0,"pos":Vector2.ZERO,"owner":0,"target":""},q) or q.owner not in range(count) or not state.sites.has(q.target) or q.power<=0 or q.get("rank",0) not in range(4):
 			return {}
 	state.actors=data[3]
 	if data.size()==9:

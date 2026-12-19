@@ -22,6 +22,8 @@ func run():
 	check(Save.save(ui.game,ui.map_id,slot),"Слот")
 	ui.screen="battle"
 	# Script both sides of a duel through the normal dispatch interface.
+	# При новом приросте отправленный ботом отряд должен погибнуть у нейтралов.
+	ui.game.sites.site_7.power=60
 	ui.game.bots=false
 	for i in 300:
 		ui._physics_process(1.0/60)
