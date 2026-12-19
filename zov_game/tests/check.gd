@@ -54,6 +54,7 @@ func run() -> void:
 		var b := Bot.choose(1, level, game.buildings.snapshot())
 		check(game.buildings.items[b].owner != 1, "Цель бота")
 	var scene = Main.instantiate()
+	scene.map_id = "night_city"
 	root.add_child(scene)
 	await process_frame
 	check(scene.field.background.get_width() == 1672, "Фон")

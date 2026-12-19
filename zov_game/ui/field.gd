@@ -8,11 +8,16 @@ const NAMES = Palette.NAMES
 const MAP_RECT = Palette.MAP_RECT
 var state
 var selected := ""
+var city_view := preload("res://buildings/city_view.gd").new()
+var hovered := ""
 var background: Texture2D
-var textures := preload("res://buildings/atlas.gd").textures()
+var textures: Array[Texture2D] = []
 
 func bind(session) -> void:
 	state = session
+	if not state.map.get("city", false) and textures.is_empty():
+		textures = preload("res://buildings/atlas.gd").textures()
+	hovered = ""
 	background = load(state.map.background)
 	queue_redraw()
 
@@ -25,6 +30,9 @@ func _draw() -> void:
 	draw_rect(MAP_RECT, Color("5c8b85"), false, 2)
 	draw_top_hud()
 	for id in state.buildings.items:
+		if state.map.get("city", false):
+			city_view.paint(self, state.buildings.items[id], id == hovered)
+			continue
 		BuildingView.paint(self, state.buildings.items[id], selected == id, textures[state.buildings.items[id].sprite])
 
 func draw_top_hud() -> void:
@@ -40,8 +48,20 @@ func draw_top_hud() -> void:
 		draw_string(ThemeDB.fallback_font, Vector2(x + 32, 35), NAMES[i].replace("Ты — ", ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("e6ede8"))
 		draw_string(ThemeDB.fallback_font, Vector2(x + 32, 51), "зданий: %d" % state.buildings.count_owned(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("9fb3ad"))
 
+func _hit(point: Vector2) -> String:
+	if state.map.get("city", false):
+		return city_view.hit(state.buildings.items, point)
+	return state.buildings.nearest(point)
+
+func _input(event: InputEvent) -> void:
+	if state != null and event is InputEventMouseMotion:
+		var id := _hit(to_local(event.position))
+		if hovered != id:
+			hovered = id
+			queue_redraw()
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var id: String = state.buildings.nearest(to_local(event.position))
+		var id := _hit(to_local(event.position))
 		if not id.is_empty():
 			clicked.emit(id)

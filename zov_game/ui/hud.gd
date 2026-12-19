@@ -1,6 +1,11 @@
 extends CanvasLayer
 
 signal finish_requested
+signal map_requested(id: String)
+var picker := OptionButton.new()
+var active_id := ""
+var pending := ""
+var confirm := ConfirmationDialog.new()
 const Palette = preload("res://ui/palette.gd")
 const NAMES = Palette.NAMES
 const CRESTS_TEXTURE := preload("res://assets/faction_crests.webp")
@@ -43,6 +48,20 @@ func _ready() -> void:
 	difficulty.selected = 1
 	add_child(difficulty)
 
+	add_child(make_label("Карта города", Vector2(18,378), Vector2(205,26),14,Color("a6bba9")))
+	picker.position = Vector2(18,405)
+	picker.size = Vector2(205,36)
+	add_child(picker)
+	var maps := preload("res://maps/catalog.gd").available()
+	for id in maps:
+		picker.add_item(maps[id])
+		picker.set_item_metadata(picker.item_count - 1, id)
+	picker.item_selected.connect(_choose)
+	confirm.title = "Смена карты"
+	confirm.ok_button_text = "Начать заново"
+	confirm.cancel_button_text = "Отмена"
+	confirm.confirmed.connect(func(): map_requested.emit(pending))
+	add_child(confirm)
 	end_button = Button.new()
 	end_button.text = "ЗАВЕРШИТЬ ХОД"
 	end_button.position = Vector2(18, 620)
@@ -68,7 +87,24 @@ func refresh(state, selected: String) -> void:
 	stat_label.text = "ХОД %d\n%s\n\nОчки действий: %d\nЭнергия: %d\n\nПошаговый прототип\nCtrl+S — сохранить\nCtrl+L — загрузить" % [turn, NAMES[current_player], actions, energy]
 	end_button.disabled = current_player != 0
 	difficulty.disabled = current_player != 0
+	picker.disabled = current_player != 0
 	if not selected.is_empty():
 		var b: Dictionary = state.buildings.items[selected]
 		hint_label.text = "%s\nВладелец: %s\nГарнизон: %d\n\nКлик: %s" % [b.name, NAMES[b.owner], b.power, "усилить" if b.owner == 0 else "атаковать/захватить"]
 
+func show_map(id: String) -> void:
+	active_id = id
+	picker.select(-1)
+	for index in picker.item_count:
+		if picker.get_item_metadata(index) == id:
+			picker.select(index)
+			break
+	hint_label.text = "Выбери здание на карте. Нейтральные отмечены серым."
+
+func _choose(index: int) -> void:
+	pending = picker.get_item_metadata(index)
+	var title := picker.get_item_text(index)
+	show_map(active_id)
+	if pending != active_id:
+		confirm.dialog_text = "Начать матч на карте «%s»?\nНесохранённый прогресс будет потерян." % title
+		confirm.popup_centered()
