@@ -15,6 +15,10 @@ const CENTER = Vector2(640,360)
 var game := Session.new()
 var endpoint := Local.new(0,game.command)
 var profile := Profile.new()
+var receipt := {}
+var pending := ""
+var editor := LineEdit.new()
+var feedback := ""
 var faction: int = profile.get_stat("faction")
 var level: int = profile.get_stat("level5",profile.get_stat("level",1)+1)
 var rivals: Array = profile.get_stat("rivals",[(faction+1)%3,(faction+2)%3])
@@ -32,6 +36,15 @@ var paths: bool = profile.get_stat("paths",true)
 var portraits := []
 
 func _ready():
+	editor.position=Vector2(383,272)
+	editor.size=Vector2(514,56)
+	editor.max_length=14
+	editor.alignment=HORIZONTAL_ALIGNMENT_CENTER
+	editor.add_theme_font_size_override("font_size",24)
+	editor.placeholder_text="Имя игрока"
+	editor.text_submitted.connect(func(_value): action("save_name"))
+	add_child(editor)
+	editor.hide()
 	for id in cities:
 		backgrounds[id] = Maps.read(id).background
 	for arg in OS.get_cmdline_user_args():
@@ -52,7 +65,8 @@ func prepare():
 	selected.clear()
 	pressed = ""
 	ritual = ""
-	game.start(map_id,faction,level,rivals)
+	receipt.clear()
+	game.start(map_id,faction,level,rivals,profile.bonuses())
 	screen = "count"
 	countdown = 4
 	buttons.clear()
@@ -67,7 +81,7 @@ func _physics_process(dt):
 		selected = selected.filter(func(id): return game.sites[id].owner == 0)
 		if game.result:
 			screen = "result"
-			profile.finish(game.result)
+			receipt=profile.finish(game)
 	queue_redraw()
 
 func hit(p: Vector2) -> String:
@@ -87,6 +101,10 @@ func dispatch(target: String):
 	pressed = ""
 
 func _input(e):
+	if editor.visible and e is InputEventKey:
+		if e.pressed and e.keycode==KEY_ESCAPE:
+			action("profile")
+		return
 	if e is InputEventKey and e.pressed and not e.echo and e.ctrl_pressed:
 		if e.keycode==KEY_S and screen in ["battle","pause"]:
 			checkpoint(true)
@@ -94,6 +112,8 @@ func _input(e):
 			checkpoint(false)
 		return
 	if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
+		pending=""
+		feedback=""
 		if screen == "battle" and (ritual or selected):
 			cancel()
 		elif screen == "battle":
@@ -149,6 +169,33 @@ func cancel():
 	ritual = ""
 
 func action(key: String):
+	feedback=""
+	if key=="retry":
+		receipt=profile.finish(game)
+		return
+	if key=="rename":
+		screen="rename"
+		editor.text=profile.get_stat("name","Игрок")
+		editor.show()
+		editor.grab_focus()
+		editor.select_all()
+		return
+	if key=="save_name":
+		if not profile.rename_player(editor.text):
+			feedback="Проверь имя и доступ к файлу профиля"
+			return
+		key="profile"
+	editor.hide()
+	if key.begins_with("buy_"):
+		pending=key.substr(4)
+		return
+	if key=="confirm_buy" and pending:
+		feedback=profile.purchase(pending)
+		if not feedback:
+			feedback=profile.rules.skills[pending].title+" • куплен ранг "+str(profile.rank_of(pending))
+		pending=""
+		return
+	pending=""
 	if key.begins_with("f_"):
 		faction = int(key.right(1))
 		profile.update("faction",faction)
@@ -208,16 +255,22 @@ func render():
 		menu()
 	elif screen == "prep":
 		prep()
+	elif screen in ["profile","rename","store","skills"]:
+		progress_page()
 	else:
 		info()
 
 func menu():
-	var f: Dictionary = game.rules.factions[faction]
+	var f: Dictionary = game.rules.factions[faction].duplicate()
+	var boosts := profile.bonuses()
+	for stat in boosts:
+		f[stat]*=boosts[stat]
 	panel(Rect2(48,28,1184,75))
 	art("unit%d"%faction,Vector2(101,65),63)
-	say("Игрок",217,54,23,GOLD)
-	say("Локальный профиль",217,82,15,MUTED)
-	var data := [["Рейтинг",profile.get_stat("rating","—")],["Звание",f.rank],["Победы",profile.rate()],["Монеты",profile.get_stat("coins",0)],["Кристаллы",profile.get_stat("gems",0)]]
+	buttons["profile"]=Rect2(48,28,272,75)
+	say(profile.get_stat("name","Игрок"),217,54,17,GOLD)
+	say("Профиль   •   Ур. %d   ›"%profile.level(),217,82,15,MINT)
+	var data := [["Рейтинг",profile.rating()],["Звание",f.rank],["Победы",profile.rate()],["Монеты",profile.get_stat("coins",0)],["Кристаллы",profile.get_stat("gems",0)]]
 	for i in 5:
 		var x := [400,595,790,956,1132][i] as int
 		say(data[i][0],x,51,15,MUTED)
@@ -227,7 +280,7 @@ func menu():
 	art(portraits[faction],Vector2(253,370),259)
 	for j in 3:
 		say(["Атака","Скорость","Прирост"][j],505,270+j*79,17,MUTED)
-		say(["× %.1f"%f.attack,"%d пикс./с"%f.speed,"%.1f / с"%f.growth][j],505,302+j*79,22,MINT)
+		say(["× %.2f"%f.attack,"%d пикс./с"%f.speed,"%.2f / с"%f.growth][j],505,302+j*79,22,MINT)
 	for i in 3:
 		button("f_%d"%i,game.rules.factions[i].name,98+i*188,564,175,54,i==faction)
 	say("ЗОМБИ   •   ОБОРОТНИ   •   ВАМПИРЫ",944,171,21,GOLD)
@@ -264,14 +317,14 @@ func prep():
 
 func info():
 	panel(Rect2(236,120,808,485))
-	var titles := {"top":"Топ 100","friends":"Игра с друзьями","skills":"Навыки","store":"Магазин","settings":"Настройки"}
+	var titles := {"top":"Топ 100","friends":"Игра с друзьями","rituals":"Допы","settings":"Настройки"}
 	say(titles[screen],640,180,32,GOLD)
 	match screen:
 		"settings":
 			button("paths","Стрелки в пути   •   "+("Вкл" if paths else "Выкл"),436,243,408)
 			say("ЛКМ — своё здание, затем цель. Можно перетащить стрелку.",640,353)
 			say("Shift + ЛКМ — группа. ПКМ — отмена. Esc — пауза.",640,401)
-		"skills":
+		"rituals":
 			for i in 5:
 				var k = Spells.keys()[i]
 				art(k,Vector2(383,247+51*i),46)
@@ -283,9 +336,6 @@ func info():
 		"friends":
 			say("Для приглашений нужна сетевая игра.",640,300)
 			button("prep","Играть с ботами",460,380,360)
-		"store":
-			say("Монеты   %d          Кристаллы   %d"%[profile.get_stat("coins"),profile.get_stat("gems")],640,300,22,MINT)
-			say("Каталог покупок недоступен в локальной игре.",640,380)
 	button("menu","Назад",490,533,300)
 
 func badge(p: Vector2,owner: int,count: int):
@@ -378,8 +428,15 @@ func overlay():
 			var a = game.actors[i]
 			for j in 4:
 				say([("Бот %d · "%i if i else "")+game.stats(i).name,a.grown,a.sent,a.captures][j],334+201*j,347+53*i,20,COLORS[i])
+		if receipt.has("error"):
+			say(receipt.error,640,493,18,GOLD)
+		elif receipt:
+			say("Опыт +%d     Монеты +%d     Рейтинг %+d     Кристаллы +%d     Уровень %d"%[receipt.xp,receipt.coins,receipt.rating,receipt.gems,receipt.level],640,493,18,GOLD)
+		if receipt.get("retry",false):
+			button("retry","Повторить запись",667,527,343,46,true)
+		else:
+			button("start","Ещё бой",667,527,343,46,true)
 		button("menu","В меню",270,527,343)
-		button("start","Ещё бой",667,527,343,46,true)
 
 func checkpoint(save: bool):
 	if save:
@@ -400,3 +457,88 @@ func checkpoint(save: bool):
 			cancel()
 			notice = "Бой загружен"
 	notice_until = Time.get_ticks_msec()+2200
+
+func progress_page():
+	panel(Rect2(93,44,1094,632))
+	if screen=="rename":
+		say("Имя игрока",640,209,32,GOLD)
+		say("До 14 символов",640,357,18,MUTED)
+		button("profile","Отмена",382,416,241)
+		button("save_name","Сохранить",657,416,241,46,true)
+		say(feedback,640,515,18,GOLD)
+		return
+	var tabs := {"profile":"Профиль","skills":"Навыки","store":"Магазин"}
+	var index := 0
+	for k in tabs:
+		button(k,tabs[k],132+196*index,81,184,47,k==screen)
+		index+=1
+	say("Монеты   %d"%profile.get_stat("coins"),830,104,19,GOLD)
+	say("Кристаллы   %d"%profile.get_stat("gems"),1040,104,19,MINT)
+	if screen=="profile":
+		player_page()
+	else:
+		training_page()
+	button("menu","В меню",134,593,240)
+	if screen=="skills":
+		button("rituals","Допы",905,593,240)
+	elif screen=="profile":
+		button("rename","Изменить имя",905,593,240)
+	if not profile.writable:
+		say("Ошибка чтения профиля",640,615,17,GOLD)
+
+func player_page():
+	art(portraits[faction],Vector2(315,318),243)
+	say(profile.get_stat("name","Игрок"),315,481,26,GOLD)
+	say(game.rules.factions[faction].name,315,523,19,MUTED)
+	var step := int(profile.rules.xp_per_level)
+	var xp: int = profile.get_stat("xp")%step
+	say("Уровень %d"%profile.level(),655,202,30,GOLD)
+	say("%d / %d опыта"%[xp,step],1021,202,20,MINT)
+	box(Rect2(540,244,568,13),Color("2a4252"))
+	box(Rect2(540,244,568.0*xp/step,13),MINT)
+	say("До следующего уровня осталось %d опыта"%[step-xp],824,289,17,MUTED)
+	var fields := [["Боёв",profile.get_stat("games")],["Побед",profile.get_stat("wins")],["Поражений",profile.losses()],["Доля побед",profile.rate()],["Рейтинг",profile.rating()],["Всего опыта",profile.get_stat("xp")]]
+	for n in 6:
+		var x := 624+n%3*200
+		var y := 364+int(n/3)*109
+		say(fields[n][0],x,y,17,MUTED)
+		say(fields[n][1],x,y+39,27,WHITE)
+	say("За уровень   +%d кристалла"%profile.rules.gems_per_level,640,615,17,MINT)
+
+func training_page():
+	if pending:
+		var d: Dictionary = profile.rules.skills[pending]
+		art(d.icon,Vector2(640,245),120)
+		say("%s   •   ранг %d"%[d.title,profile.rank_of(pending)+1],640,352,29,GOLD)
+		say("Стоимость   %d %s"%[profile.price(pending),"монет" if d.currency=="coins" else "крист."],640,402,22)
+		button("store","Отмена",383,468,242)
+		button("confirm_buy","Купить",655,468,242,46,true)
+		return
+	say("Улучшения действуют на все твои фракции со следующего боя",640,171,18,MUTED)
+	var row := 0
+	for id in profile.rules.skills:
+		var d: Dictionary = profile.rules.skills[id]
+		var y := 239+row*86
+		var rank := profile.rank_of(id)
+		var cost := profile.price(id)
+		panel(Rect2(134,y-37,1012,74),Color("132639"))
+		art(d.icon,Vector2(192,y),61)
+		say(d.title,342,y,22)
+		say("Ранг %d / %d"%[rank,d.prices.size()],544,y,18,MUTED)
+		say("+%d%%"%[rank*d.percent],706,y,23,MINT)
+		if cost<0:
+			say("Максимум",964,y,19,GOLD)
+		elif screen=="skills":
+			say("Следующий ранг   +%d%%"%[(rank+1)*d.percent],959,y,17,GOLD)
+		else:
+			var title := "+%d%%   •   %d %s"%[d.percent,cost,"монет" if d.currency=="coins" else "крист."]
+			if profile.get_stat(d.currency)>=cost:
+				button("buy_"+id,title,809,y-24,308,48,true)
+			else:
+				say(title,963,y-9,18,MUTED)
+				say("Не хватает средств",963,y+15,14,MUTED)
+		row+=1
+	if feedback:
+		say(feedback,640,551,18,GOLD)
+	elif screen=="store":
+		say("Монеты начисляются за бои, кристаллы — за уровни",640,551,17,MUTED)

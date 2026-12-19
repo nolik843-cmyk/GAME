@@ -64,7 +64,7 @@ func run():
 			s.tick(1.0/60)
 			check(s.result=="Победа","Нейтральные не мешают победе")
 	ui = load("res://realtime/Main.tscn").instantiate()
-	ui.profile.path = "user://profile_test_%s.cfg"%OS.get_process_id()
+	ui.profile = ui.Profile.new("user://profile_test_%s.cfg"%OS.get_process_id())
 	root.add_child(ui)
 	await process_frame
 	for page in ["menu","prep","skills","store","friends","settings","top"]:

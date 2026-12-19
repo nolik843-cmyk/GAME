@@ -14,8 +14,19 @@ var result := ""
 var difficulty := 2
 var background: String
 var bots := true
+var match_id := ""
+var modifiers := {}
+var player_stats := {}
 
-func start(id: String, faction: int, level: int, rivals := []):
+func set_modifiers(values: Dictionary):
+	modifiers = values.duplicate()
+	player_stats = rules.factions[actors[0].type].duplicate()
+	for key in ["attack","defense","speed","growth"]:
+		player_stats[key]*=modifiers.get(key,1.0)
+
+
+func start(id: String, faction: int, level: int, rivals := [], upgrades := {}):
+	match_id = "battle_%d_%d_%d"%[Time.get_ticks_usec(),randi(),randi()]
 	if rivals.is_empty():
 		rivals = [(faction+1)%3,(faction+2)%3]
 	assert(rivals.size() in [1,2] and level in range(5))
@@ -31,6 +42,7 @@ func start(id: String, faction: int, level: int, rivals := []):
 	for i in rivals.size()+1:
 		actors.append({"type": faction if i==0 else rivals[i-1], "energy":rules.energy.initial,
 			"next":rules.bot_interval[level]+i*0.35, "grown":0, "captures":0, "sent":0})
+	set_modifiers(upgrades)
 	for site in city.buildings:
 		site.pos = (site.pos - Vector2(247,82))*Vector2(1280.0/1015,644.0/618)
 		site.progress = 0.0
@@ -40,7 +52,7 @@ func start(id: String, faction: int, level: int, rivals := []):
 		sites[site.id] = site
 
 func stats(actor: int) -> Dictionary:
-	return rules.factions[actors[actor].type]
+	return player_stats if actor==0 else rules.factions[actors[actor].type]
 
 func command(actor: int, data: Dictionary) -> bool:
 	if actor<0 or actor>=actors.size() or result or data.get("kind") != "dispatch" or not data.get("sources") is Array or not data.get("target") is String:

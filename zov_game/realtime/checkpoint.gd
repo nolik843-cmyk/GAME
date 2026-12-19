@@ -10,7 +10,7 @@ static func save(game: Session, id: String, path := PATH) -> bool:
 	var f := FileAccess.open(path,FileAccess.WRITE)
 	if not f:
 		return false
-	f.store_var([id,game.difficulty,game.elapsed,game.actors,game.sites,game.squads,2])
+	f.store_var([id,game.difficulty,game.elapsed,game.actors,game.sites,game.squads,3,game.match_id,game.modifiers])
 	f.flush()
 	return f.get_error()==OK
 
@@ -19,14 +19,14 @@ static func restore(path := PATH) -> Dictionary:
 	if not f:
 		return {}
 	var data = f.get_var(false)
-	if not data is Array or data.size() not in [6,7] or not data[0] is String or not Maps.available().has(data[0]):
+	if not data is Array or data.size() not in [6,7,9] or not data[0] is String or not Maps.available().has(data[0]):
 		return {}
 	var state := Session.new()
 	if not data[1] is int or data[1] not in range(5) or not data[2] is float or not data[3] is Array or data[3].size() not in [2,3] or not data[4] is Dictionary or not data[5] is Array:
 		return {}
 	if data.size()==6:
 		data[1]=clampi(data[1]+1,1,3)
-	elif data[6]!=2:
+	elif (data.size()==7 and data[6]!=2) or (data.size()==9 and data[6]!=3):
 		return {}
 	var count: int = data[3].size()
 	state.start(data[0],0,data[1],[1] if count==2 else [1,2])
@@ -45,6 +45,17 @@ static func restore(path := PATH) -> Dictionary:
 		if not compatible({"power":0,"pos":Vector2.ZERO,"owner":0,"target":""},q) or q.owner not in range(count) or not state.sites.has(q.target) or q.power<=0:
 			return {}
 	state.actors=data[3]
+	if data.size()==9:
+		if not data[7] is String or not data[7].is_valid_identifier() or not data[8] is Dictionary:
+			return {}
+		for key in data[8]:
+			if key not in ["attack","defense","speed","growth"] or not data[8][key] is float or not is_finite(data[8][key]) or data[8][key]<1.0:
+				return {}
+		state.match_id=data[7]
+		state.set_modifiers(data[8])
+	else:
+		state.match_id="legacy_%d"%hash(data)
+		state.set_modifiers({})
 	state.elapsed=data[2]
 	state.squads=data[5]
 	return {"id":data[0],"session":state}

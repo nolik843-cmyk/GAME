@@ -1,0 +1,13 @@
+{
+  "initial_rating": 1500,
+  "xp_per_level": 100,
+  "gems_per_level": 2,
+  "win": {"xp": 60, "coins": 50, "rating": 8},
+  "loss": {"xp": 20, "coins": 15, "rating": -8},
+  "skills": {
+    "attack": {"title":"Атака", "icon":"bloodlust", "currency":"coins", "prices":[50,100,150,200,250], "percent":3},
+    "defense": {"title":"Защита", "icon":"altar0", "currency":"coins", "prices":[50,100,150,200,250], "percent":3},
+    "speed": {"title":"Скорость", "icon":"energy", "currency":"gems", "prices":[1,2,3,4,5], "percent":4},
+    "growth": {"title":"Прирост", "icon":"aura", "currency":"gems", "prices":[1,2,3,4,5], "percent":4}
+  }
+}
