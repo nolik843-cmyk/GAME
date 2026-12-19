@@ -3,6 +3,7 @@
   "name": "Северный переезд",
   "background": "res://assets/city/rail_yard.webp",
   "city": true,
+  "formation": [437, 214, 177, -35, 1, 0],
   "buildings": [
     {
       "id": "start_0",

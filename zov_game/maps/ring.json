@@ -3,6 +3,7 @@
   "name": "Лесное кольцо",
   "background": "res://assets/city/ring.webp",
   "city": true,
+  "formation": [504, 176, 168, 45, 2, 4],
   "buildings": [
     {
       "id": "start_0",

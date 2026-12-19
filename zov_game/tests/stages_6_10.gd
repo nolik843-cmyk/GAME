@@ -15,8 +15,8 @@ func run():
 		for n in 10:
 			s.start(id,n%3,2)
 			var prizes=s.buildings.filter(func(b):return b.bonus!=0)
-			check(prizes.size()<=1 and prizes.all(func(b):return b.owner==3 and b.bonus>=10 and b.bonus<=30),"Один бонус")
-	s.start("rail_yard",2,2,[0,1])
+			check(prizes.size()<=1 and prizes.all(func(b):return b.owner==4 and b.bonus>=10 and b.bonus<=30),"Один бонус")
+	s.start("rail_yard",2,2,[0,1],{},[0,1,4],{"legacy":true})
 	s.bots=false
 	for b in s.buildings:
 		b.bonus=0
@@ -24,7 +24,7 @@ func run():
 	house.bonus=18
 	var full=house.initial
 	s.arrive(squad(0,full-1,house,Vector2.ZERO))
-	check(house.power==1 and house.owner==3 and house.bonus==18,"Бонус ждёт захвата")
+	check(house.power==1 and house.owner==4 and house.bonus==18,"Бонус ждёт захвата")
 	var q=squad(0,50,house,Vector2(100,0))
 	s.squads=[q]
 	s.advance(house,1.5)
@@ -36,7 +36,7 @@ func run():
 	s.advance(house,100)
 	check(house.power==full,"Предел восстановления")
 	s.arrive(squad(0,full,house,Vector2.ZERO))
-	check(house.owner==3 and house.power==0 and house.bonus==18,"Равенство оставляет защитника")
+	check(house.owner==4 and house.power==0 and house.bonus==18,"Равенство оставляет защитника")
 	check(Save.save(s,"rail_yard",slot),"Сохранение приза")
 	s=Save.restore(slot).session
 	house=s.sites.site_3
@@ -118,7 +118,7 @@ func run():
 	ui.teams=[3,0,4]
 	for i in 3:
 		ui.COLORS[i]=ui.PALETTE[ui.teams[i]]
-	ui.prepare()
+	ui.prepare(true)
 	ui.screen="battle"
 	s=ui.game
 	s.bots=false

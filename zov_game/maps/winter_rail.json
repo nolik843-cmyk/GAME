@@ -4,6 +4,7 @@
   "background": "res://assets/city/winter_rail.webp",
   "city": true,
   "season": "winter",
+  "formation": [465, 185, 173, 39, 5, 5],
   "buildings": [
     {
       "id": "start_0",

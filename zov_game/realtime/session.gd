@@ -3,7 +3,14 @@ extends RefCounted
 const Orders = preload("res://troops/orders.gd")
 const Maps = preload("res://maps/catalog.gd")
 const AI = preload("res://realtime/opponent.gd")
-const NEUTRAL = 3
+const NEUTRAL = 4
+const Magic = preload("res://realtime/rituals.gd")
+const Formation = preload("res://maps/formation.gd")
+var effects := []
+var spells := true
+var pace := 1.0
+var unlock := 1
+var legacy := false
 var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://realtime/balance.json"))
 var sites := {}
 var buildings := []
@@ -26,12 +33,17 @@ func set_modifiers(values: Dictionary):
 		player_stats[key]*=modifiers.get(key,1.0)
 
 
-func start(id: String, faction: int, level: int, rivals := [], upgrades := {}, colors := [0,1,4]):
+func start(id: String, faction: int, level: int, rivals := [], upgrades := {}, colors := [0,1,4,2], options := {}):
 	match_id = "battle_%d_%d_%d"%[Time.get_ticks_usec(),randi(),randi()]
 	if rivals.is_empty():
 		rivals = [(faction+1)%3,(faction+2)%3]
-	assert(rivals.size() in [1,2] and level in range(5))
+	assert(rivals.size() in [1,2,3] and level in range(5))
 	var city := Maps.read(id)
+	legacy=options.get("legacy",false)
+	pace=options.get("pace",1.0)
+	unlock=options.get("unlock",1)
+	spells=options.get("spells",true)
+	effects.clear()
 	background = city.background
 	difficulty = level
 	sites.clear()
@@ -43,10 +55,14 @@ func start(id: String, faction: int, level: int, rivals := [], upgrades := {}, c
 	elapsed = 0
 	for i in rivals.size()+1:
 		actors.append({"color":colors[i], "type": faction if i==0 else rivals[i-1], "energy":rules.energy.initial,
-			"next":rules.bot_interval[level]+i*0.35, "grown":0, "captures":0, "sent":0})
+			"next":rules.bot_interval[level]+i*0.35, "grown":0, "captures":0, "sent":0,"used":[],"spent":0,"killed":0,"lost":0,"improved":0,"place":0})
 	set_modifiers(upgrades)
-	for site in city.buildings:
-		site.pos = (site.pos - Vector2(247,82))*Vector2(1280.0/1015,644.0/618)
+	var layout: Array = city.buildings if legacy else Formation.new().build(city,actors.size())
+	for site in layout:
+		if legacy:
+			site.pos = (site.pos - Vector2(247,82))*Vector2(1280.0/1015,644.0/618)
+			if site.owner==3:
+				site.owner=NEUTRAL
 		site.initial = site.power
 		site.bonus = 0
 		site.progress = 0.0
@@ -78,7 +94,7 @@ func capacity(site: Dictionary, offset := 0) -> int:
 func rate(site: Dictionary, offset := 0) -> float:
 	if site.owner==NEUTRAL:
 		return 0
-	return rules.buildings.rate[kind(site)][site.rank+offset]*stats(site.owner).growth
+	return rules.buildings.rate[kind(site)][site.rank+offset]*stats(site.owner).growth*Magic.multiplier(self,site.owner,"rage")
 
 func price(site: Dictionary) -> int:
 	return int(rules.buildings.cost[kind(site)][site.rank])
@@ -117,6 +133,7 @@ func defend(site: Dictionary, dt: float):
 			flashes.append({"kind":"throw","age":0.0})
 		else:
 			damage=mini(nearest.power,damage)
+			casualties(site.owner,nearest.owner,damage)
 			nearest.power-=damage
 			flashes.append({"kind":"zap","actor":site.owner,"source":site.id,"pos":nearest.pos,"age":0.0,"damage":damage,
 				"air":flying(nearest),"fallen":fallen(nearest)})
@@ -139,6 +156,7 @@ func resolve_stones(dt: float):
 			if q.power<=0:
 				break
 			var damage := mini(shot.damage,q.power)
+			casualties(shot.actor,q.owner,damage)
 			q.power-=damage
 			flashes.append({"kind":"stone","actor":shot.actor,"pos":q.pos,"age":0.0,"damage":damage,"air":flying(q),"fallen":fallen(q)})
 
@@ -163,7 +181,7 @@ func flying(group: Dictionary) -> bool:
 	return kind(group)==5 if group.has("sprite") else group.get("air",false)
 
 func speed(group: Dictionary) -> float:
-	return stats(group.owner).speed*(rules.flight.speed if flying(group) else 1.0)
+	return stats(group.owner).speed*Magic.multiplier(self,group.owner,"locusts",group.pos)*(rules.flight.speed if flying(group) else 1.0)
 
 func advance(site: Dictionary, dt: float):
 	var blocked: float = maxf(site.remaining,site.reload)
@@ -178,6 +196,7 @@ func advance(site: Dictionary, dt: float):
 		if site.remaining<0.000001:
 			site.remaining=0.0
 			site.rank+=1
+			actors[site.owner].improved+=1
 			flashes.append({"age":0.0,"pos":site.pos,"art":"aura"})
 	var space: int = capacity(site)-site.power
 	if space<=0 or site.reload>0 or blocked>=dt:
@@ -191,6 +210,10 @@ func advance(site: Dictionary, dt: float):
 func command(actor: int, data: Dictionary) -> bool:
 	if actor<0 or actor>=actors.size() or result:
 		return false
+	if data.get("kind")=="ability":
+		if not data.get("id") is String or not data.get("pos") is Vector2 or not data.get("target","") is String:
+			return false
+		return Magic.cast(self,actor,data.id,data.pos,data.get("target",""))
 	if data.get("kind")=="upgrade":
 		var site: Dictionary = sites.get(data.get("target"),{})
 		if not site or site.owner!=actor or site.remaining>0 or site.rank>=3 or site.power<price(site):
@@ -215,24 +238,36 @@ func command(actor: int, data: Dictionary) -> bool:
 		squads.append({"owner":actor,"air":flying(s),"origin":s.pos,"rank":s.rank,"power":count,"pos":s.pos,"target":order.target})
 	return sent
 
-func preview(actor: int, key: String, pos: Vector2) -> bool:
-	if result or actor not in range(actors.size()) or not rules.rituals.has(key):
-		return false
-	flashes.append({"pos":pos,"age":0.0,"art":rules.rituals[key].art,"actor":actor,"ritual":key})
-	return true
+func gain(actor: int, amount: float):
+	if spells and actor!=NEUTRAL:
+		actors[actor].energy=minf(rules.energy.limit,actors[actor].energy+amount)
+
+func casualties(attacker: int, defender: int, count: int):
+	if defender==NEUTRAL or count<=0:
+		return
+	actors[defender].lost+=count
+	if attacker!=NEUTRAL and attacker!=defender:
+		actors[attacker].killed+=count
+		gain(attacker,count*rules.energy.kill)
 
 func strength(group: Dictionary, field: String) -> float:
 	if group.owner==NEUTRAL:
 		return 1.0
 	var factor: float = stats(group.owner)[field]*rules.buildings[field][group.get("rank",0)]
+	if field=="attack":
+		factor*=Magic.multiplier(self,group.owner,"bloodlust")
 	return factor*rules.flight.attack if field=="attack" and flying(group) else factor
 
 func duel(a: Dictionary, b: Dictionary, field: String):
 	var x := strength(a,"attack")
 	var y := strength(b,field)
+	var before_a: int = a.power
+	var before_b: int = b.power
 	var difference: float = a.power*x - b.power*y
 	a.power = maxi(0,ceili(difference/x - 0.000001))
 	b.power = maxi(0,ceili(-difference/y - 0.000001))
+	casualties(a.owner,b.owner,before_b-b.power)
+	casualties(b.owner,a.owner,before_a-a.power)
 
 func arrive(group: Dictionary):
 	var site: Dictionary = sites[group.target]
@@ -256,6 +291,7 @@ func arrive(group: Dictionary):
 					flashes.append({"kind":"bonus","pos":site.pos,"age":0.0,"actor":site.owner,"extra":extra})
 			group.power=mini(group.power,capacity(site))
 			actors[group.owner].captures += 1
+			gain(group.owner,rules.energy.capture)
 	elif site.power>=capacity(site):
 		if group.owner==0:
 			flashes.append({"kind":"overflow","age":0.0,"pos":site.pos,"lost":group.power})
@@ -270,6 +306,7 @@ func form(q: Dictionary) -> Vector2i:
 func tick(dt: float):
 	if result:
 		return
+	dt*=pace
 	elapsed += dt
 	for i in range(flashes.size()-1,-1,-1):
 		flashes[i].age += dt
@@ -286,10 +323,13 @@ func tick(dt: float):
 			squads.remove_at(i)
 	for i in actors.size():
 		var a: Dictionary = actors[i]
-		a.energy = minf(rules.energy.limit,a.energy+rules.energy.per_second*dt)
+		if a.place:
+			continue
+		gain(i,rules.energy.per_second*dt)
 		if bots and i > 0 and elapsed >= a.next:
 			AI.play(self,i)
 			a.next = elapsed + rules.bot_interval[difficulty]
+	Magic.advance(self,dt)
 	if squads.is_empty():
 		check_result(alive)
 		return
@@ -318,7 +358,16 @@ func tick(dt: float):
 	check_result(alive)
 
 func check_result(alive: int):
-	if (alive & 1)==0:
-		result="Поражение"
-	elif alive==1:
-		result="Победа"
+	var remaining := actors.size()
+	for a in actors:
+		if a.place:
+			remaining-=1
+	for i in actors.size():
+		if not actors[i].place and not (alive & (1<<i)):
+			actors[i].place=remaining
+			remaining-=1
+	if remaining<=1:
+		for a in actors:
+			if not a.place:
+				a.place=1
+		result="Победа" if alive==1 else "Поражение"

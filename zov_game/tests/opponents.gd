@@ -14,7 +14,7 @@ func check(ok: bool, label: String):
 
 func fixture(level: int):
 	var s := Session.new()
-	s.start("rail_yard",0,level,[0])
+	s.start("rail_yard",0,level,[0],{},[0,1],{"legacy":true})
 	s.bots=false
 	# Изолируем перехват от нейтральной ратуши на пути.
 	s.sites.site_4.pos=Vector2(687,250)
@@ -28,11 +28,11 @@ func fixture(level: int):
 func _initialize():
 	for level in 5:
 		for id in Maps.available():
-			for rivals in [[2],[2,2]]:
+			for rivals in [[2],[2,2],[2,2,2]]:
 				var s := Session.new()
 				s.start(id,1,level,rivals)
 				check(s.actors.size()==1+rivals.size() and s.stats(1).name=="Вампиры","Состав")
-				check(s.sites.start_2.owner==(3 if rivals.size()==1 else 2),"Старт")
+				check(s.buildings.filter(func(b):return b.base).size()==rivals.size()+1,"Старт")
 				var path := "user://ai_%s.save"%OS.get_process_id()
 				check(Save.save(s,id,path),"Запись")
 				var loaded := Save.restore(path)
@@ -63,7 +63,7 @@ func _initialize():
 		game=fixture(level)
 		game.elapsed=22
 		AI.play(game,1)
-		check(game.flashes.size()==1 and game.flashes[0].ritual=="call" and game.actors[1].energy==0,"Демонстрация")
+		check(game.actors[1].used.is_empty() and game.actors[1].energy==100,"Не хватает энергии")
 		check(game.sites.start_1.power==3 and game.squads.size()==1,"Слабый гарнизон остаётся")
 	print("ИИ: ",checks," проверок, ошибок ",failures)
 	quit(1 if failures else 0)

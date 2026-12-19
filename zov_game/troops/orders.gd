@@ -2,7 +2,7 @@ extends RefCounted
 
 # Construct a group intent without deciding troop size, path or combat.
 static func prepare(actor: int, sources: Array, target: String, sites: Dictionary) -> Dictionary:
-	if actor < 0 or actor >= 3 or sources.is_empty() or not sites.has(target):
+	if actor < 0 or actor >= 4 or sources.is_empty() or not sites.has(target):
 		return {}
 	var unique := []
 	for id in sources:

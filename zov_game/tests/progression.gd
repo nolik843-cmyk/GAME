@@ -17,7 +17,7 @@ func run():
 	ui.rivals=[1]
 	root.add_child(ui)
 	ui.map_id="rail_yard"
-	ui.prepare()
+	ui.prepare(true)
 	check(p.finish(ui.game).has("error"),"Нет награды до завершения")
 	check(Save.save(ui.game,ui.map_id,slot),"Слот")
 	ui.screen="battle"
@@ -42,7 +42,7 @@ func run():
 	old.result="Поражение"
 	check(p.finish(old).has("error") and p.get_stat("games")==1,"Повтор слота")
 	for result in ["Победа","Поражение","Победа","Победа","Победа","Поражение"]:
-		ui.prepare()
+		ui.prepare(true)
 		ui.game.result=result
 		check(not p.finish(ui.game).has("error"),"Новая партия")
 	check(p.level()==4 and p.rating()==1524 and p.losses()==2 and p.rate()=="71%","Статистика")

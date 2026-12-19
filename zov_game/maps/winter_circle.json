@@ -4,6 +4,7 @@
   "background": "res://assets/city/winter_circle.webp",
   "city": true,
   "season": "winter",
+  "formation": [452, 198, 150, -30, 3, 2],
   "buildings": [
     {
       "id": "start_0",

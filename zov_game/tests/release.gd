@@ -34,13 +34,13 @@ func run():
 	for map in Maps.available():
 		for faction in 3:
 			for level in 5:
-				for count in [1,2]:
-					var rivals := [(faction+1)%3] if count==1 else [(faction+1)%3,(faction+2)%3]
-					s.start(map,faction,level,rivals)
+				for count in [1,2,3]:
+					var rivals := [(faction+1)%3,(faction+2)%3,faction].slice(0,count)
+					s.start(map,faction,level,rivals,{},[0,1,4,2],{"unlock":8})
 					var label := "%s %d %d %d"%[map,faction,level,count]
 					var invalid := 0
 					for b in s.buildings:
-						if b.owner==3:
+						if b.owner==4:
 							seen[b.sprite]=true
 						if ui.hit(b.pos)!=b.id:
 							invalid+=1
@@ -53,7 +53,7 @@ func run():
 							break
 					check(s.actors[1].sent>0,label+" бот")
 					check(s.squads.all(func(q):return q.power>0 and q.pos.is_finite()),label+" отряды")
-					check(s.buildings.all(func(b):return b.power>=0 and (b.owner==3 or b.owner<count+1)),label+" гарнизон")
+					check(s.buildings.all(func(b):return b.power>=0 and (b.owner==4 or b.owner<count+1)),label+" гарнизон")
 					variants+=1
 	print(variants," вариантов, ",tick_count," тактов за ", Time.get_ticks_msec()-started," мс")
 	check(seen.size()==6,"Все типы нейтральных построек на картах")
@@ -70,11 +70,8 @@ func run():
 		ui.recording=false
 		for spell in ui.Spells:
 			var energy=s.actors[0].energy
-			check(s.preview(0,spell,Vector2(450,330)) and s.actors[0].energy==energy,spell)
-			for i in 50:
-				s.tick(1.0/60)
-			check(s.flashes.is_empty(),"Конец эффекта")
-	s.start("rail_yard",0,2,[1])
+			check(not s.command(0,{"kind":"ability","id":spell,"pos":Vector2(450,330)}) and s.actors[0].energy==energy,"Отказ без энергии")
+	s.start("rail_yard",0,2,[1],{},[0,1],{"legacy":true})
 	s.bots=false
 	var home=s.sites.start_0
 	var foe=s.sites.start_1

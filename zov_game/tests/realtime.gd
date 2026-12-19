@@ -38,7 +38,7 @@ func run():
 	for id in Maps.available():
 		for faction in 3:
 			var s := Session.new()
-			s.start(id,faction,1)
+			s.start(id,faction,1,[],{},[0,1,4],{"legacy":true})
 			s.bots = false
 			var home = s.sites.start_0
 			check(s.actors[0].type==faction,"Фракция")
@@ -60,7 +60,7 @@ func run():
 			s.tick(1.0/60)
 			check(s.squads.size()==1 and s.squads[0].power<25,"Бой в пути")
 			for b in s.sites.values():
-				if b.owner!=3:
+				if b.owner!=4:
 					b.owner=0
 			s.tick(1.0/60)
 			check(s.result=="Победа","Нейтральные не мешают победе")
@@ -83,19 +83,17 @@ func run():
 	ui.action("prep")
 	capture("prep")
 	ui.action("count")
-	check(ui.rivals.size()==1,"Дуэль")
-	ui.action("bot_0")
-	ui.action("level_4")
-	ui.prepare()
-	check(ui.game.difficulty==4 and ui.game.actors.size()==2 and ui.game.actors[1].type==2,"Настройки дуэли")
+	check(ui.rivals.size()==3,"Три бота")
 	ui.action("count")
-	ui.action("bot_0")
-	ui.action("bot_0")
-	ui.action("bot_1")
-	ui.action("bot_1")
+	ui.action("level_4")
+	ui.prepare(true)
+	check(ui.game.difficulty==4 and ui.game.actors.size()==2,"Настройки дуэли")
+	ui.action("count")
+	check(ui.rivals.size()==2,"Два бота")
+	ui.rivals=[1,2]
+	ui.map_id="rail_yard"
 	ui.action("level_1")
-	check(ui.rivals==[1,2],"Возврат к двум ботам")
-	ui.prepare()
+	ui.prepare(true)
 	check(ui.screen=="count","Подготовка")
 	for n in 245:
 		ui._physics_process(1.0/60)
@@ -128,11 +126,10 @@ func run():
 	if loaded.has("session"):
 		check(loaded.session.squads==state.squads and loaded.session.sites==state.sites,"Сохранение в пути")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-	for k in ui.Spells:
-		ui.action(k)
-		var prev = state.actors[0].energy
-		click(Vector2(650,310),true)
-		check(state.flashes.back().art==state.rules.rituals[k].art and state.actors[0].energy==prev,"Просмотр")
+	state.actors[0].energy=300.0
+	ui.action("locusts")
+	click(Vector2(650,310),true)
+	check(state.actors[0].energy==100 and "locusts" in state.actors[0].used,"Списание за рой")
 	for n in 18000:
 		state.tick(1.0/60)
 		if state.result:

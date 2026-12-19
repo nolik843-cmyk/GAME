@@ -3,6 +3,7 @@
   "name": "Старый автопарк",
   "background": "res://assets/city/parking.webp",
   "city": true,
+  "formation": [480, 192, 159, 22, 0, -4],
   "buildings": [
     {
       "id": "start_0",

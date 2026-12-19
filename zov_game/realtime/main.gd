@@ -9,8 +9,8 @@ const Profile = preload("res://realtime/profile.gd")
 const Local = preload("res://network/local.gd")
 const Spells = preload("res://abilities/catalog.gd").LABELS
 const PALETTE = [Color("81fa54"),Color("ff524b"),Color("589aff"),Color("ffdb39"),Color("be82ff"),Color("ff9237"),Color("47e7ef"),Color("ff83c1")]
-var teams := [0,1,4]
-var COLORS := [PALETTE[0],PALETTE[1],PALETTE[4],Color("c4cbd3")]
+var teams := [0,1,4,2]
+var COLORS := [PALETTE[0],PALETTE[1],PALETTE[4],PALETTE[2],Color("c4cbd3")]
 const LEVELS = ["Очень лёгкий","Лёгкий","Средний","Сложный","Эксперт"]
 const CENTER = Vector2(640,360)
 var game := Session.new()
@@ -32,6 +32,9 @@ var selected := []
 var ritual := ""
 var pressed := ""
 var pointer := Vector2.ZERO
+const SPEEDS = [0.5,1.0,1.5,2.0]
+var pace_index := 1
+var spells_on := true
 var countdown := 0.0
 var paths: bool = profile.get_stat("paths",true)
 var portraits := []
@@ -78,12 +81,16 @@ func _ready():
 		var crop: Image = sheet.get_region(Rect2i(i*w,0,w,sheet.get_height()))
 		textures[key] = ImageTexture.create_from_image(crop)
 
-func prepare():
+func prepare(legacy:=false):
 	selected.clear()
 	pressed = ""
 	ritual = ""
 	receipt.clear()
-	game.start(map_id,faction,level,rivals,profile.bonuses(),teams)
+	game.start(map_id,faction,level,rivals,profile.bonuses(),teams,{"legacy":legacy,"pace":SPEEDS[pace_index],"spells":spells_on,"unlock":profile.level()})
+	if not legacy:
+		var recent: Array=profile.get_stat("recent",[]).duplicate()
+		recent.append(map_id)
+		profile.update("recent",recent.slice(-2))
 	screen = "count"
 	countdown = 4
 	buttons.clear()
@@ -182,6 +189,10 @@ func _input(e):
 				return
 	if screen != "battle":
 		return
+	if game.actors[0].place or (game.spells and Rect2(385,630,510,90).has_point(pointer)):
+		if not e.pressed and pressed:
+			cancel()
+		return
 	var id := hit(pointer)
 	if e.pressed and not ritual:
 		var candidate := promote_at(pointer)
@@ -198,9 +209,12 @@ func _input(e):
 		pressed = ""
 		return
 	if ritual:
-		game.preview(0,ritual,pointer)
-		sound.cue("magic")
-		cancel()
+		if endpoint.send({"kind":"ability","id":ritual,"pos":pointer,"target":id}):
+			sound.cue("magic")
+			cancel()
+		else:
+			notice="Выбери своё здание со свободным местом"
+			notice_until=Time.get_ticks_msec()+1500
 	elif not id:
 		cancel()
 	elif game.sites[id].owner == 0 and (e.shift_pressed or not selected or id in selected):
@@ -270,27 +284,29 @@ func action(key: String):
 	elif key.begins_with("f_"):
 		faction = int(key.right(1))
 		profile.update("faction",faction)
-	elif key.begins_with("map_"):
-		map_id = key.substr(4)
-		Maps.remember(map_id)
+	elif key=="prep":
+		random_setup()
+		screen="prep"
+	elif key=="spells":
+		spells_on=not spells_on
+	elif key.begins_with("pace_"):
+		pace_index=int(key.right(1))
 	elif key.begins_with("level_"):
 		level = int(key.right(1))
 		profile.update("level5",level)
 	elif key=="count":
-		if rivals.size()==2:
-			rivals.pop_back()
-		else:
-			rivals.append((rivals[0]+1)%3)
-		profile.update("rivals",rivals)
-	elif key.begins_with("bot_"):
-		var i := int(key.right(1))
-		rivals[i] = (rivals[i]+1)%3
+		rivals.resize(rivals.size()%3+1)
+		random_setup()
 		profile.update("rivals",rivals)
 	elif Spells.has(key):
+		if not Session.Magic.allowed(game,0,key):
+			return
 		var next := "" if key == ritual else key
 		cancel()
 		ritual = next
 	elif key == "start":
+		if screen=="result":
+			random_setup()
 		prepare()
 	elif key == "paths":
 		paths = not paths
@@ -336,11 +352,11 @@ func menu():
 	var boosts := profile.bonuses()
 	for stat in boosts:
 		f[stat]*=boosts[stat]
-	panel(Rect2(48,28,1184,75))
+	panel(Rect2(48,23,1184,92))
 	art(soldier(0,faction),Vector2(101,65),63)
 	buttons["profile"]=Rect2(48,28,272,75)
-	say(profile.get_stat("name","Игрок"),217,54,17,GOLD)
-	say("Профиль   •   Ур. %d   ›"%profile.level(),217,82,15,MINT)
+	say(profile.get_stat("name","Игрок"),217,45,17,GOLD)
+	say("Профиль   •   Ур. %d   ›"%profile.level(),217,74,15,MINT)
 	var data := [["Рейтинг",profile.rating()],["Звание",f.rank],["Победы",profile.rate()],["Монеты",profile.get_stat("coins",0)],["Кристаллы",profile.get_stat("gems",0)]]
 	for i in 5:
 		var x := [400,595,790,956,1132][i] as int
@@ -348,7 +364,11 @@ func menu():
 		say(data[i][1],x,78,19,GOLD)
 	panel(Rect2(75,148,597,501),Color("081522cd"))
 	say(f.name.to_upper(),373,194,35,GOLD)
-	art(portraits[faction],Vector2(253,370),259)
+	art(portraits[faction],Vector2(244,302),153)
+	art(soldier(0,faction),Vector2(164,440),76)
+	art(tinted("res://realtime/houses/6_%d_0.png"%faction,COLORS[0]),Vector2(292,436),88)
+	swatches(112,503)
+	say("Опыт  %d"%profile.get_stat("xp"),217,101,12,GOLD)
 	var values := [f.attack*100,f.speed,f.growth*100,f.defense*100,game.rules.buildings.capacity_percent[faction]]
 	for j in 5:
 		say(["Атака","Скорость","Прирост","Защита","Вместимость"][j],505,245+j*60,16,MUTED)
@@ -356,44 +376,61 @@ func menu():
 	for i in 3:
 		button("f_%d"%i,game.rules.factions[i].name,98+i*188,564,175,54,i==faction)
 	say("ЗОМБИ   •   ОБОРОТНИ   •   ВАМПИРЫ",944,171,21,GOLD)
-	button("quit","Выход",1077,111,155,38)
-	var entries := {"prep":"Играть","top":"Топ 100","friends":"Игра с друзьями","skills":"Навыки","store":"Магазин","settings":"Настройки"}
+	button("quit","Выход",1077,122,155,38)
+	var entries := {"prep":"Играть","top":"Топ 100","friends":"Игра с друзьями","skills":"Навыки","store":"Магазин","rituals":"Допы","settings":"Настройки"}
 	if FileAccess.file_exists(Checkpoint.PATH):
 		say("Ctrl+L — продолжить сохранённый бой",944,656,16,MUTED)
 	var j := 0
 	for k in entries:
-		button(k,entries[k],756,220+j*70,377,53,j==0)
+		button(k,entries[k],756,211+j*62,377,48,j==0)
 		j += 1
+
+func random_setup():
+	map_id=Maps.random_city(rivals.size()+1,profile.get_stat("recent",[]))
+	for i in rivals.size():
+		rivals[i]=randi_range(0,2)
+	choose_color(teams[0])
+
+func swatches(x: int,y: int):
+	for j in PALETTE.size():
+		var rect := Rect2(x+j*33,y,26,26)
+		buttons["color_%d"%j]=rect
+		panel(rect,PALETTE[j],WHITE if j==teams[0] else Color("202e40"))
+		if j==teams[0]:
+			say("✓",rect.get_center().x,y+13,17)
 
 func prep():
 	panel(Rect2(67,30,1146,657))
-	say("ПОДГОТОВКА К БОЮ",640,77,29,GOLD)
-	var i := 0
-	for id in cities:
-		button("map_"+id,cities[id],106,132+i*55,320,46,id==map_id)
-		i += 1
-	art(backgrounds[map_id],Vector2(638,286),244,false,1,383)
-	say("КАРТА",638,134,16,MUTED)
-	say(cities[map_id],638,437,20,MINT)
-	button("count","Соперников   ‹   %d   ›"%rivals.size(),853,132,319,46)
+	say("ПОДГОТОВКА К БОЮ",640,76,29,GOLD)
+	button("count","Соперников   ‹   %d   ›"%rivals.size(),103,128,320)
+	button("spells","Допы   •   "+toggle(spells_on),103,191,320,46,spells_on)
+	say("СКОРОСТЬ ИГРЫ",263,277,16,MUTED)
+	for n in 4:
+		button("pace_%d"%n,["×0,5","×1","×1,5","×2"][n],103+82*n,303,74,43,n==pace_index)
+	say("Начальный гарнизон   •   10",263,395,18,MINT)
+	art(backgrounds[map_id],Vector2(638,280),230,false,1,377)
+	say("СЛУЧАЙНАЯ КАРТА",638,134,16,MUTED)
+	say(cities[map_id],638,428,20,GOLD)
+	say("СЛУЧАЙНЫЕ СОПЕРНИКИ",1014,134,16,MUTED)
 	for n in rivals.size():
-		var y := 223+n*125
-		art(soldier(n+1,rivals[n]),Vector2(898,y+29),76)
-		say("Бот %d"%(n+1),1055,y-9,17,COLORS[n+1])
-		button("bot_%d"%n,"‹  "+game.rules.factions[rivals[n]].name+"  ›",947,y+12,223)
-	say("СЛОЖНОСТЬ СОПЕРНИКОВ",640,494,16,MUTED)
+		var y := 202+n*94
+		art(soldier(n+1,rivals[n]),Vector2(902,y),72)
+		say("Бот %d"%(n+1),1055,y-14,16,COLORS[n+1])
+		say(game.rules.factions[rivals[n]].name,1055,y+13,20)
+	say("ОБЩАЯ СЛОЖНОСТЬ",640,488,16,MUTED)
 	for n in 5:
 		button("level_%d"%n,LEVELS[n],106+216*n,519,202,46,n==level)
 	button("menu","Назад",106,606,320)
 	art(soldier(0,faction),Vector2(485,619),60)
 	say("Ваш цвет  •  "+game.rules.factions[faction].name,661,598,16,COLORS[0])
-	for j in PALETTE.size():
-		var rect := Rect2(531+j*33,619,26,26)
-		buttons["color_%d"%j]=rect
-		panel(rect,PALETTE[j],WHITE if j==teams[0] else Color("202e40"))
-		if j==teams[0]:
-			say("✓",rect.get_center().x,632,17)
+	swatches(531,619)
 	button("start","В бой",853,606,319,48,true)
+
+func icon(key: String) -> String:
+	return "res://realtime/art/rage.svg" if key=="rage" else key
+
+func spell_list() -> Array:
+	return Spells.keys().filter(func(k):return int(game.rules.rituals[k].race) in [-1,faction])
 
 func info():
 	panel(Rect2(236,120,808,485))
@@ -410,11 +447,15 @@ func info():
 			say("Нажми на параметр для смены значения",640,453,17,GOLD)
 			say("ЛКМ — приказ     Shift — группа     ПКМ — отмена     Esc — пауза",640,493,17)
 		"rituals":
-			for i in 5:
-				var k = Spells.keys()[i]
-				art(k,Vector2(383,247+51*i),46)
-				say(Spells[k],580,247+51*i)
-			say("В бою доступен просмотр анимаций без расхода энергии.",640,495,16,MINT)
+			var keys := spell_list()
+			for i in keys.size():
+				var k: String = keys[i]
+				var r: Dictionary = game.rules.rituals[k]
+				var y := 235+i*69
+				art(icon(k),Vector2(312,y),52)
+				say("%s   •   %d энергии   •   Ур. %d"%[Spells[k],r.cost,r.level],665,y-11,17,GOLD if profile.level()>=r.level else MUTED)
+				say(r.hint,665,y+12,15)
+			say("Один раз за бой   •   ЛКМ — применить, ПКМ — отменить",640,503,15,MINT)
 		"top":
 			say("Мировая таблица недоступна в локальной игре.",640,280)
 			say("Сыграно боёв   %d       Победы   %d       Доля побед   %s"%[profile.get_stat("games"),profile.get_stat("wins"),profile.rate()],640,355,20,MINT)
@@ -432,8 +473,8 @@ func choose_color(index: int):
 	var pool := range(PALETTE.size())
 	pool.erase(index)
 	pool.shuffle()
-	teams=[index,pool[0],pool[1]]
-	for n in 3:
+	teams=[index,pool[0],pool[1],pool[2]]
+	for n in 4:
 		COLORS[n]=PALETTE[teams[n]]
 
 func brush(a: Vector2, b: Vector2):
@@ -496,7 +537,7 @@ func tooltip(s: Dictionary):
 
 func size_of(s: Dictionary) -> Vector2:
 	var k := game.kind(s)
-	var race: int = 3 if s.owner==3 else game.actors[s.owner].type
+	var race: int = 3 if s.owner==Session.NEUTRAL else game.actors[s.owner].type
 	var tex: String = "res://realtime/houses/%d_%d_%d.png"%[k,race,s.rank]
 	if not textures.has(tex):
 		textures[tex]=load(tex)
@@ -505,7 +546,7 @@ func size_of(s: Dictionary) -> Vector2:
 	return pixels*minf([78,88,68,76,67,86,88][k]*factor/pixels.x,minf(85*factor,s.pos.y+8)/pixels.y)
 
 func building(s: Dictionary):
-	var race: int = 3 if s.owner==3 else game.actors[s.owner].type
+	var race: int = 3 if s.owner==Session.NEUTRAL else game.actors[s.owner].type
 	var path := "res://realtime/houses/%d_%d_%d.png"%[game.kind(s),race,s.rank]
 	var size := size_of(s)
 	var tex := path if race==3 else tinted(path,COLORS[s.owner])
@@ -578,39 +619,77 @@ func field():
 		art(f.art,f.pos-Vector2(0,20+f.age*25),60+85*f.age,false,1-f.age/0.8)
 
 		if f.get("actor",0)>0:
-			say("Бот %d • %s (просмотр)"%[f.actor,Spells[f.ritual]],clampf(f.pos.x,155,1125),maxf(25,f.pos.y-98),14,COLORS[f.actor])
+			say("Бот %d • %s"%[f.actor,Spells[f.ritual]],clampf(f.pos.x,155,1125),maxf(25,f.pos.y-98),14,COLORS[f.actor])
 
 	if upgrade:
 		tooltip(upgrade)
 	elif hover and selected and game.sites[hover].owner==0 and game.sites[hover].power>=game.capacity(game.sites[hover]):
 		say("Гарнизон полон. Подкрепление пропадёт",640,32,17,GOLD)
 
+func area(center: Vector2, radius: float, color: Color):
+	var prev := center+Vector2(radius,0)
+	for n in range(1,65):
+		var next := center+Vector2.RIGHT.rotated(TAU*n/64)*radius
+		stroke(prev,next,Color(color,0.22),6)
+		stroke(prev,next,color,1.5)
+		prev=next
+
 func hud():
 	button("pause","Пауза",1159,12,107,36)
-	panel(Rect2(382,630,516,90))
-	art("energy",Vector2(422,666),49)
-	var amount: float = game.actors[0].energy
-	say("%d / %d"%[amount,game.rules.energy.limit],813,663,18,GOLD)
-	box(Rect2(402,700,476,10),Color("253443"))
-	box(Rect2(402,700,476*amount/game.rules.energy.limit,10),GOLD)
+	say("×%s   •   %02d:%02d"%[str(game.pace).replace(".",","),int(game.elapsed)/60,int(game.elapsed)%60],103,26,16,GOLD)
+	if not game.spells and not game.actors[0].place:
+		return
+	var a: Dictionary = game.actors[0]
 	var hint := ""
-	for i in 5:
-		var k: String = Spells.keys()[i]
-		var x := 464+57*i
-		button(k,"",x,640,51,50,k==ritual)
-		art(k,Vector2(x+25,665),46)
-		if buttons[k].has_point(pointer) or ritual==k:
-			hint = Spells[k]+"   •   Укажи точку для просмотра анимации"
+	for fx in game.effects:
+		var rule: Dictionary = game.rules.rituals[fx.key]
+		if rule.radius:
+			area(fx.pos,rule.radius,COLORS[fx.actor])
+			art(rule.art,fx.pos,rule.radius*1.6,false,0.32+0.08*sin(game.elapsed*5))
+		else:
+			say(Spells[fx.key]+" • %d с"%ceili(rule.duration-fx.age),640+290*(int(fx.key=="rage")-0.5),16+20*fx.actor,14,COLORS[fx.actor])
+	if a.place:
+		say("Выбыли   •   Место %d   •   Наблюдение"%a.place,640,675,19,GOLD)
+		return
 	if ritual:
-		art(ritual,pointer,47,false,0.7)
+		var radius: float = game.rules.rituals[ritual].radius
+		if radius>0:
+			area(pointer,radius,COLORS[0])
+		art(icon(ritual),pointer,42,false,0.75)
+	panel(Rect2(385,630,510,88))
+	var keys := spell_list()
+	for i in keys.size():
+		var key: String = keys[i]
+		var r: Dictionary = game.rules.rituals[key]
+		var x := 399+i*75
+		var ready := Session.Magic.allowed(game,0,key)
+		button(key,"",x,636,62,52,key==ritual)
+		art(icon(key),Vector2(x+31,662),48,false,1.0 if ready else 0.39)
+		var status := ""
+		if key in a.used:
+			status="Исп."
+		elif game.unlock<r.level:
+			status="Ур. %d"%r.level
+		if status:
+			say(status,x+31,662,14)
+		say(int(r.cost),x+31,701,15,GOLD if ready else MUTED)
+		if buttons[key].has_point(pointer) or ritual==key:
+			hint=Spells[key]+"  •  "+r.hint
+			if not ready:
+				hint+="  •  "+("Использовано" if key in a.used else (status if status else "Мало энергии"))
+	art("energy",Vector2(718,661),43)
+	say("%d / 1000"%floori(a.energy+0.000001),814,658,18,GOLD)
+	box(Rect2(705,690,170,11),Color("253443"))
+	box(Rect2(705,690,170*a.energy/game.rules.energy.limit,11),GOLD)
 	if hint:
-		panel(Rect2(355,584,570,36))
-		say(hint,640,602,16,MINT)
+		panel(Rect2(231,49,818,34))
+		say(hint,640,66,15,MINT)
 
 func overlay():
 	box(Rect2(0,0,1280,720),Color("0208148c"))
 	if screen == "count":
-		say("Сгущаем краски…" if countdown>3 else str(ceili(countdown)),640,354,44 if countdown>3 else 92,GOLD)
+		say("Бой начинается" if countdown>3 else str(ceili(countdown)),640,354,44 if countdown>3 else 92,GOLD)
+		say(cities[map_id],640,250,27,GOLD)
 		say("Выбери своё здание и цель   •   Shift для группы   •   ПКМ для отмены",640,448,19)
 	elif screen == "pause":
 		panel(Rect2(417,215,446,291))
@@ -620,15 +699,23 @@ func overlay():
 		button("settings","Настройки",463,394,354,40)
 		button("menu","Выйти в меню",463,448,354,40)
 	else:
-		panel(Rect2(180,105,920,510))
-		say(game.result,640,165,40,GOLD)
-		say("%s    •    %02d:%02d"%[cities[map_id],int(game.elapsed)/60,int(game.elapsed)%60],640,218,19)
-		for j in 4:
-			say(["Фракция","Прирост","Отправлено","Захвачено"][j],334+201*j,292,17,MUTED)
+		panel(Rect2(54,85,1172,525))
+		say(game.result,640,137,37,GOLD)
+		say("%s    •    %02d:%02d"%[cities[map_id],int(game.elapsed)/60,int(game.elapsed)%60],640,190,19)
+		var columns := [107,276,459,581,698,820,934,1032,1145]
+		var labels := ["Место","Участник","Создано","Убито","Потери","Захваты","Улучш.","Допы","Затраты"]
+		for j in columns.size():
+			say(labels[j],columns[j],243,16,MUTED)
 		for i in game.actors.size():
 			var a = game.actors[i]
-			for j in 4:
-				say([("Бот %d · "%i if i else "")+game.stats(i).name,a.grown,a.sent,a.captures][j],334+201*j,347+53*i,20,COLORS[i])
+			var row := [a.place,("Бот %d · "%i if i else "Вы · ")+game.stats(i).name,a.grown,a.killed,a.lost,a.captures,a.improved,a.used.size(),a.spent]
+			for j in columns.size():
+				say(row[j],columns[j],293+46*(a.place-1),17,COLORS[i])
+		for i in game.actors.size():
+			var a = game.actors[i]
+			if Rect2(70,272+46*(a.place-1),1130,42).has_point(pointer):
+				var names: Array = a.used.map(func(k): return Spells[k])
+				say(("Допы не применялись" if not names else ", ".join(names))+"   •   Энергии потрачено %d"%a.spent,640,462,15,COLORS[i])
 		if receipt.has("error"):
 			say(receipt.error,640,493,18,GOLD)
 		elif receipt:
@@ -652,9 +739,8 @@ func checkpoint(save: bool):
 			for i in game.actors.size():
 				teams[i]=game.actors[i].color
 				COLORS[i]=PALETTE[teams[i]]
-			if game.actors.size()==2 and teams[2]==teams[1]:
-				teams[2]=range(8).filter(func(j): return j not in teams)[0]
-				COLORS[2]=PALETTE[teams[2]]
+			pace_index=SPEEDS.find(game.pace)
+			spells_on=game.spells
 			map_id = slot.id
 			level = game.difficulty
 			rivals = game.actors.slice(1).map(func(a): return a.type)

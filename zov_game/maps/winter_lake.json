@@ -4,6 +4,7 @@
   "background": "res://assets/city/winter_lake.webp",
   "city": true,
   "season": "winter",
+  "formation": [490, 205, 186, 12, 4, -2],
   "buildings": [
     {
       "id": "start_0",

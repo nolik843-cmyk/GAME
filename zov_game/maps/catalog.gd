@@ -79,3 +79,10 @@ static func remember(id: String, path := PREFERENCE) -> Error:
 	var config := ConfigFile.new()
 	config.set_value("city", "id", id)
 	return config.save(path)
+
+static func random_city(count: int, history: Array) -> String:
+	var pool := []
+	for id in available():
+		if count in read(id).get("players",[2,3,4]) and id not in history.slice(-2):
+			pool.append(id)
+	return pool.pick_random() if pool else ""

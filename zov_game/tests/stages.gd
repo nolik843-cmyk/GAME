@@ -23,7 +23,9 @@ func run():
 	ui.action("color_3")
 	check(ui.Profile.new(temp).get_stat("color")==3,"Профиль")
 	capture("prep2")
-	ui.prepare()
+	ui.map_id="rail_yard"
+	ui.rivals=[1,2]
+	ui.prepare(true)
 	ui.screen="battle"
 	var s=ui.game
 	for b in s.buildings:
