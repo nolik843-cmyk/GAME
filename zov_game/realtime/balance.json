@@ -1,7 +1,7 @@
 {
   "dispatch_fraction": 1.0,
   "contact_distance": 22,
-  "bot_interval": [7, 4.5, 2.8],
+  "bot_interval": [9, 6, 4.5, 2.8, 1.4],
   "energy": {"initial": 0, "limit": 1000, "per_second": 10},
   "factions": [
     {"name":"Оборотни","rank":"Перевёртыш","speed":118,"attack":1.0,"defense":1.0,"growth":1.0,"abilities":[]},

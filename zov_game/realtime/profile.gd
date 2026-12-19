@@ -1,17 +1,17 @@
 extends RefCounted
 
-const PATH = "user://realtime.cfg"
+var path := "user://realtime.cfg"
 var config := ConfigFile.new()
 
 func _init():
-	config.load(PATH)
+	config.load(path)
 
 func get_stat(key: String, fallback = 0):
 	return config.get_value("profile",key,fallback)
 
 func update(key: String, value):
 	config.set_value("profile",key,value)
-	if config.save(PATH) != OK:
+	if config.save(path) != OK:
 		push_warning("Не удалось сохранить профиль")
 
 func finish(result: String):

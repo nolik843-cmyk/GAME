@@ -64,6 +64,7 @@ func run():
 			s.tick(1.0/60)
 			check(s.result=="Победа","Нейтральные не мешают победе")
 	ui = load("res://realtime/Main.tscn").instantiate()
+	ui.profile.path = "user://profile_test_%s.cfg"%OS.get_process_id()
 	root.add_child(ui)
 	await process_frame
 	for page in ["menu","prep","skills","store","friends","settings","top"]:
@@ -76,9 +77,23 @@ func run():
 	ui.map_id="rail_yard"
 	ui.faction=0
 	ui.level=1
+	ui.rivals=[1,2]
 	capture("menu")
 	ui.action("prep")
 	capture("prep")
+	ui.action("count")
+	check(ui.rivals.size()==1,"Дуэль")
+	ui.action("bot_0")
+	ui.action("level_4")
+	ui.prepare()
+	check(ui.game.difficulty==4 and ui.game.actors.size()==2 and ui.game.actors[1].type==2,"Настройки дуэли")
+	ui.action("count")
+	ui.action("bot_0")
+	ui.action("bot_0")
+	ui.action("bot_1")
+	ui.action("bot_1")
+	ui.action("level_1")
+	check(ui.rivals==[1,2],"Возврат к двум ботам")
 	ui.prepare()
 	check(ui.screen=="count","Подготовка")
 	for n in 245:
@@ -126,5 +141,6 @@ func run():
 	if state.result:
 		ui.screen="result"
 		capture("results")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ui.profile.path))
 	print("Проверок: ",checks,". Ошибок: ",failures)
 	quit(1 if failures else 0)

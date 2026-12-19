@@ -11,11 +11,14 @@ var actors := []
 var flashes := []
 var elapsed := 0.0
 var result := ""
-var difficulty := 1
+var difficulty := 2
 var background: String
 var bots := true
 
-func start(id: String, faction: int, level: int):
+func start(id: String, faction: int, level: int, rivals := []):
+	if rivals.is_empty():
+		rivals = [(faction+1)%3,(faction+2)%3]
+	assert(rivals.size() in [1,2] and level in range(5))
 	var city := Maps.read(id)
 	background = city.background
 	difficulty = level
@@ -25,12 +28,14 @@ func start(id: String, faction: int, level: int):
 	flashes.clear()
 	result = ""
 	elapsed = 0
-	for i in 3:
-		actors.append({"type": (i+faction)%3, "energy":rules.energy.initial,
+	for i in rivals.size()+1:
+		actors.append({"type": faction if i==0 else rivals[i-1], "energy":rules.energy.initial,
 			"next":rules.bot_interval[level]+i*0.35, "grown":0, "captures":0, "sent":0})
 	for site in city.buildings:
 		site.pos = (site.pos - Vector2(247,82))*Vector2(1280.0/1015,644.0/618)
 		site.progress = 0.0
+		if site.owner >= actors.size():
+			site.owner = NEUTRAL
 		site.base = site.owner != NEUTRAL
 		sites[site.id] = site
 
@@ -38,7 +43,7 @@ func stats(actor: int) -> Dictionary:
 	return rules.factions[actors[actor].type]
 
 func command(actor: int, data: Dictionary) -> bool:
-	if result or data.get("kind") != "dispatch" or not data.get("sources") is Array or not data.get("target") is String:
+	if actor<0 or actor>=actors.size() or result or data.get("kind") != "dispatch" or not data.get("sources") is Array or not data.get("target") is String:
 		return false
 	var order := Orders.prepare(actor,data.sources,data.target,sites)
 	if order.is_empty() or order.target in order.sources:
@@ -52,6 +57,12 @@ func command(actor: int, data: Dictionary) -> bool:
 		s.power -= count
 		actors[actor].sent += count
 		squads.append({"owner":actor,"power":count,"pos":s.pos,"target":order.target})
+	return true
+
+func preview(actor: int, key: String, pos: Vector2) -> bool:
+	if result or actor not in range(actors.size()) or not rules.rituals.has(key):
+		return false
+	flashes.append({"pos":pos,"age":0.0,"art":rules.rituals[key].art,"actor":actor,"ritual":key})
 	return true
 
 func strength(group: Dictionary, field: String) -> float:
@@ -91,7 +102,7 @@ func tick(dt: float):
 		s.power += growth
 		s.progress -= growth
 		actors[s.owner].grown += growth
-	for i in 3:
+	for i in actors.size():
 		var a: Dictionary = actors[i]
 		a.energy = minf(rules.energy.limit,a.energy+rules.energy.per_second*dt)
 		if bots and i > 0 and elapsed >= a.next:
