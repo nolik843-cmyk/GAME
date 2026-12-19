@@ -5,6 +5,7 @@ const NAMES := ["Ты — Оборотни", "Бот: Зомби", "Бот: Ва
 const MAP_RECT := Rect2(247, 82, 1015, 618)
 const MAP_TEXTURE := preload("res://assets/night_city_map.png")
 const CRESTS_TEXTURE := preload("res://assets/faction_crests.png")
+const BUILDINGS_TEXTURE := preload("res://assets/buildings_sheet.png")
 
 var current_player := 0
 var turn := 1
@@ -12,13 +13,14 @@ var actions := 3
 var energy := 8
 var selected := -1
 var buildings := [
-	{"name":"Северная вышка", "pos":Vector2(500,205), "owner":3, "power":6, "value":2},
-	{"name":"Склад у шоссе", "pos":Vector2(700,190), "owner":1, "power":8, "value":2},
-	{"name":"Центральный госпиталь", "pos":Vector2(745,345), "owner":3, "power":12, "value":4},
-	{"name":"Рынок", "pos":Vector2(495,375), "owner":2, "power":9, "value":3},
-	{"name":"Кладбище", "pos":Vector2(915,405), "owner":0, "power":10, "value":3},
-	{"name":"Старый вокзал", "pos":Vector2(650,515), "owner":3, "power":5, "value":2},
-	{"name":"Южная база", "pos":Vector2(1030,555), "owner":1, "power":11, "value":4},
+	{"name":"Главный госпиталь", "pos":Vector2(755,285), "owner":3, "power":12, "value":4, "sprite":0},
+	{"name":"Жилой квартал", "pos":Vector2(505,275), "owner":1, "power":8, "value":2, "sprite":1},
+	{"name":"Дом у леса", "pos":Vector2(410,455), "owner":2, "power":9, "value":3, "sprite":2},
+	{"name":"Укреплённый пост", "pos":Vector2(1030,245), "owner":0, "power":10, "value":3, "sprite":3},
+	{"name":"Северная вышка", "pos":Vector2(580,390), "owner":3, "power":6, "value":2, "sprite":4},
+	{"name":"Кладбищенская часовня", "pos":Vector2(1050,525), "owner":0, "power":11, "value":4, "sprite":5},
+	{"name":"Старый рынок", "pos":Vector2(760,535), "owner":3, "power":5, "value":2, "sprite":6},
+	{"name":"Нейтральные руины", "pos":Vector2(945,415), "owner":3, "power":4, "value":1, "sprite":7},
 ]
 
 var title_label: Label
@@ -117,15 +119,17 @@ func draw_building(index: int) -> void:
 	var p: Vector2 = b.pos
 	var c: Color = COLORS[b.owner]
 	var selected_color := Color("f5df7b") if selected == index else c
-	draw_circle(p, 38.0 if selected == index else 32.0, Color(selected_color, 0.22))
-	draw_arc(p, 31.0, 0, TAU, 28, selected_color, 2.5)
-	# A stylised faction outpost, not a placeholder square.
-	var base := PackedVector2Array([p+Vector2(-25,13),p+Vector2(0,25),p+Vector2(25,13),p+Vector2(0,2)])
-	draw_colored_polygon(base, c.darkened(0.48))
-	draw_rect(Rect2(p.x-15,p.y-13,30,24), c.darkened(0.24), true)
-	draw_rect(Rect2(p.x-19,p.y-19,38,9), c, true)
-	draw_colored_polygon(PackedVector2Array([p+Vector2(-22,-19),p+Vector2(0,-36),p+Vector2(22,-19)]), c.lightened(0.22))
-	draw_rect(Rect2(p.x-4,p.y-5,8,16), Color("e4d9a7"), true)
+	var sheet_size := BUILDINGS_TEXTURE.get_size()
+	var cell_size := Vector2(sheet_size.x / 4.0, sheet_size.y / 2.0)
+	var sprite_index: int = b.sprite
+	var source := Rect2(Vector2((sprite_index % 4) * cell_size.x, int(sprite_index / 4) * cell_size.y), cell_size)
+	var sprite_rect := Rect2(p.x - 66, p.y - 108, 132, 132)
+	draw_circle(p + Vector2(0, 25), 43.0 if selected == index else 36.0, Color(selected_color, 0.23))
+	draw_arc(p + Vector2(0, 25), 38.0, 0, TAU, 32, selected_color, 2.5)
+	draw_texture_rect_region(BUILDINGS_TEXTURE, sprite_rect, source)
+	# Ownership flag is intentionally separate from the art, so a building can change owner in battle.
+	draw_line(p + Vector2(34,-36), p + Vector2(34,-72), Color("e4e7d9"), 2)
+	draw_colored_polygon(PackedVector2Array([p+Vector2(35,-72),p+Vector2(58,-63),p+Vector2(35,-54)]), c)
 	draw_string(ThemeDB.fallback_font, p + Vector2(-10, 50), str(b.power), HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("f5efd1"))
 	draw_string(ThemeDB.fallback_font, p + Vector2(-58, 70), b.name, HORIZONTAL_ALIGNMENT_CENTER, 116, 12, Color("f0f0dc"))
 
