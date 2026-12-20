@@ -122,7 +122,7 @@ func prepare(legacy:=false):
 	if not legacy:
 		var recent: Array=profile.get_stat("recent",[]).duplicate()
 		recent.append(map_id)
-		profile.update("recent",recent.slice(-2))
+		profile.update("recent",recent.slice(-Maps.HISTORY_LIMIT))
 	screen = "count"
 	countdown = 4
 	buttons.clear()

@@ -12,8 +12,15 @@ func place(p: Vector2, kind: int, owner := 4):
 		serial+=1
 	items.append({"pos":CENTER+p,"sprite":kind,"power":POWER[kind],"owner":owner,"id":id,"name":NAMES[kind]})
 
-# Every player gets an identical sector, mirrored or rotated around the centre.
+# У старых карт сохраняем порядок и координаты объектов для загрузки сохранений.
 func build(city: Dictionary, count: int) -> Array:
+	# Формат строки — x, y, тип. Первые count строк задают старты.
+	if city.has("layouts"):
+		var rows: Array=city.layouts[str(count)]
+		for i in rows.size():
+			var row: Array=rows[i]
+			place(Vector2(row[0],row[1])-CENTER,int(row[2]),i if i<count else 4)
+		return items
 	var f: Array = city.get("formation",[465,185,173,39,5,5])
 	var variant := int(f[4])
 	var tower := 3+variant%2

@@ -123,10 +123,10 @@ func run():
 	ui.map_id="rail_yard"
 	capture("menu15")
 	var history=[]
-	for i in 12:
+	for i in 24:
 		ui.profile=Profile.new(tmp+".cfg")
 		ui.action("prep")
-		check(not ui.map_id in history.slice(-2),"История карт")
+		check(not ui.map_id in history.slice(-10),"История карт")
 		history.append(ui.map_id)
 		ui.action("start")
 		check(ui.game.actors.size()==4 and ui.game.unlock==8,"Четыре игрока")

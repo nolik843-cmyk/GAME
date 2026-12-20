@@ -38,6 +38,21 @@ static func read(id: String) -> Dictionary:
 		if item.sprite >= 8 or item.owner > 3:
 			return {}
 	if data.get("city", false):
+		if data.has("layouts"):
+			if not data.layouts is Dictionary:
+				return {}
+			for n in [2,3,4]:
+				var layout = data.layouts.get(str(n))
+				if not layout is Array or layout.size() <= n:
+					return {}
+				for entry in layout:
+					if not entry is Array or entry.size()!=3:
+						return {}
+					for v in entry:
+						if not v is float or not is_finite(v):
+							return {}
+					if entry[2]!=int(entry[2]) or entry[2]<0 or entry[2]>=6:
+						return {}
 		var starts := [0, 0, 0, 0]
 		var points := []
 		for site in data.buildings:
@@ -55,17 +70,27 @@ static func read(id: String) -> Dictionary:
 const DEFAULT := "rail_yard"
 const PREFERENCE := "user://city.cfg"
 
+# В каталоге храним только метаданные. Здания создаются заново в каждом бою.
+const HISTORY_LIMIT := 10
+static var index := {}
+
 static func available(season := "") -> Dictionary:
+	if index.is_empty():
+		scan()
 	var result := {}
+	for id in index:
+		if season.is_empty() or index[id].season==season:
+			result[id]=index[id].name
+	return result
+
+static func scan():
+	index.clear()
 	for file in DirAccess.get_files_at("res://maps"):
 		if file.get_extension() != "json":
 			continue
 		var data := read(file.get_basename())
-		if not season.is_empty() and data.get("season", "ordinary") != season:
-			continue
 		if data.get("city", false):
-			result[data.id] = data.name
-	return result
+			index[data.id]={"name":data.name,"season":data.get("season","ordinary"),"players":data.get("players",[2,3,4])}
 
 static func preferred(path := PREFERENCE) -> String:
 	var config := ConfigFile.new()
@@ -83,6 +108,13 @@ static func remember(id: String, path := PREFERENCE) -> Error:
 static func random_city(count: int, history: Array) -> String:
 	var pool := []
 	for id in available():
-		if count in read(id).get("players",[2,3,4]) and id not in history.slice(-2):
+		if count in index[id].players:
 			pool.append(id)
+	# Даже при неполной установке остаётся хотя бы один кандидат.
+	var recent := history.slice(-HISTORY_LIMIT)
+	recent.reverse()
+	for id in recent:
+		if pool.size()<=1:
+			break
+		pool.erase(id)
 	return pool.pick_random() if pool else ""
