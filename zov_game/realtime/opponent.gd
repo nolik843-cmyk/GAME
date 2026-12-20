@@ -119,11 +119,12 @@ static func play(s,actor: int):
 			var travel: float = distance/s.speed(source)
 			var defense: float = projected(s,target,maxf(0,travel-s.rules.neutral.approach/s.speed(source)))
 			if target.owner!=s.NEUTRAL:
-				defense = projected(s,target,travel)*s.strength(target,"defense")
+				defense = projected(s,target,travel)
 			if level>=3:
 				for moving in s.squads:
 					if moving.target==target.id and eta(s,moving)<travel:
 						defense+=moving.power if moving.owner==target.owner else 0
+			defense*=s.strength(target,"defense")
 			var power: float = maxf(0,s.available(source)-exposure(s,source,target))*s.strength(source,"attack")
 			if power>defense and force<=defense:
 				group.clear()

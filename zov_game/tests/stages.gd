@@ -54,9 +54,9 @@ func run():
 	var air={"owner":1,"power":12,"pos":tower.pos+Vector2(70,-24),"target":tower.id}
 	s.squads.append(air)
 	s.tick(0.01)
-	check(air.power==11 and s.flashes.back().kind=="zap","Серая ратуша")
+	check(air.power==7 and s.flashes.back().kind=="zap","Серая ратуша")
 	s.tick(0.1)
-	check(air.power==11,"Интервал")
+	check(air.power==7,"Интервал")
 	click(home.pos,true)
 	move_to(second.pos)
 	move_to(home.pos)
@@ -125,11 +125,11 @@ func run():
 	tower.power=0
 	tower.reload=0.0
 	air.pos=tower.pos+Vector2(20,0)
-	air.power=10
+	air.power=22
 	tower.remaining=1.0
 	s.squads=[air]
 	s.advance(tower,0.1)
-	check(air.power==9 and tower.rank==0 and tower.progress==0,"Стрельба при нуле и модернизации")
+	check(air.power==17 and tower.rank==0 and tower.progress==0,"Стрельба при нуле и модернизации")
 	s.advance(tower,0.9)
 	s.advance(tower,0.6)
 	check(air.power==7 and tower.rank==1 and tower.progress==0,"Усиленная стрельба")

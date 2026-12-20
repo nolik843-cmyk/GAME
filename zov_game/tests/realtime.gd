@@ -45,6 +45,8 @@ func run():
 			check(not s.command(0,{"kind":"dispatch","sources":["start_0","start_1"],"target":"site_3"}) and home.power==10,"Чужая база")
 			s.sites.site_3.power = 4
 			s.sites.site_3.initial = 4
+			# Маршрут может пересекать зоны огня нескольких ратуш.
+			home.power = 50
 			check(s.command(0,{"kind":"dispatch","sources":["start_0"],"target":"site_3"}) and home.power==0,"Выход")
 			for n in 1000:
 				s.tick(1.0/60)

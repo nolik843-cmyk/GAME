@@ -9,7 +9,32 @@ func launch(s, site, target):
 func squad(owner, count, goal, offset, air=false, rank=0):
 	return {"owner":owner,"power":count,"target":goal.id,"pos":goal.pos+offset,"origin":goal.pos+offset*3,"rank":rank,"air":air}
 
+func test_siege():
+	var s=Session.new()
+	s.start("rail_yard",2,2,[0,1,2])
+	for b in s.buildings:
+		b.bonus=0
+		for owner in [4,1,2,3]:
+			b.owner=owner
+			var defense := 1.0 if owner==4 else float(s.stats(owner).defense)
+			var fortified: bool=s.kind(b) in [3,4]
+			if fortified:
+				defense*=1.38
+			check(is_equal_approx(s.strength(b,"defense"),defense),"Защита "+b.id)
+			if not fortified:
+				continue
+			for air in [false,true]:
+				var need := floori(25*defense/(0.7 if air else 1.0))+1
+				if owner==4:
+					check(need==(50 if air else 35),"Порог захвата")
+				for amount in [need-1,need]:
+					b.owner=owner
+					b.power=25
+					s.arrive(squad(0,amount,b,Vector2.ZERO,air))
+					check(b.owner==(0 if amount==need else owner),"Штурм "+b.id+" отрядом "+str(amount))
+
 func run():
+	test_siege()
 	var s=Session.new()
 	for id in Maps.available():
 		for n in 10:
@@ -68,9 +93,9 @@ func run():
 					check(Save.save(s,"rail_yard",slot),"Сохранение снаряда")
 					var restored=Save.restore(slot).session
 					restored.resolve_stones(0.11)
-					check(restored.squads[0].power==28-rank,"Продолжение полёта")
+					check(restored.squads[0].power==20-5*rank,"Продолжение полёта")
 					s.resolve_stones(0.11)
-				var damage=([2,3,4,5] if key=="site_7" else [1,2,2,3])[rank]
+				var damage=([10,15,20,25] if key=="site_7" else [5,10,10,15])[rank]
 				check(q.power==30-damage and other.power==30,"Одна цель")
 				s.advance(tower,0.1)
 				check(q.power==30-damage and tower.power==0,"Ограничение частоты")

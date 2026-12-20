@@ -258,9 +258,13 @@ func casualties(attacker: int, defender: int, count: int):
 		gain(attacker,count*rules.energy.kill)
 
 func strength(group: Dictionary, field: String) -> float:
+	var factor := 1.0
+	if field=="defense" and kind(group) in [3,4]:
+		# При равенстве побеждает гарнизон. 25 × 1,38 = 34,5 единицы защиты.
+		factor=rules.buildings.town_hall_defense
 	if group.owner==NEUTRAL:
-		return 1.0
-	var factor: float = stats(group.owner)[field]*rules.buildings[field][group.get("rank",0)]
+		return factor
+	factor*=stats(group.owner)[field]*rules.buildings[field][group.get("rank",0)]
 	if field=="attack":
 		factor*=Magic.multiplier(self,group.owner,"bloodlust")
 	return factor*rules.flight.attack if field=="attack" and flying(group) else factor

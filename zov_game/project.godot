@@ -3,7 +3,7 @@ config_version=5
 [application]
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/name="Зомби. Оборотни. Вампиры — Локальная реконструкция"
-config/version="2.0.0"
+config/version="2.0.1"
 run/main_scene="res://realtime/Main.tscn"
 
 [display]

@@ -19,8 +19,9 @@
     "capacity_percent":[100,110,100],
     "attack":[1,1.05,1.10,1.15],
     "defense":[1,1.1,1.2,1.3],
-    "stone":{"damage":[2,3,4,5],"period":[2,1.8,1.6,1.4],"flight":0.2,"min_radius":50,"max_radius":110,"max_power":100},
-    "electric":{"damage":[1,2,2,3],"period":[1.5,1.5,1.2,1.0],"min_radius":50,"max_radius":110,"max_power":100}
+    "town_hall_defense":1.38,
+    "stone":{"damage":[10,15,20,25],"period":[2,1.8,1.6,1.4],"flight":0.2,"min_radius":50,"max_radius":110,"max_power":100},
+    "electric":{"damage":[5,10,10,15],"period":[1.5,1.5,1.2,1.0],"min_radius":50,"max_radius":110,"max_power":100}
   },
   "rituals": {
     "locusts":{"cost":200,"level":1,"race":-1,"duration":6,"radius":115,"factor":0.5,"art":"locusts","hint":"Замедляет врагов в области на 50% на 6 с"},
