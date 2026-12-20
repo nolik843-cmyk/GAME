@@ -1,4 +1,4 @@
-extends "res://realtime/painter.gd"
+extends "res://realtime/effects.gd"
 
 const Checkpoint = preload("res://realtime/checkpoint.gd")
 var notice := ""
@@ -66,6 +66,7 @@ func _ready():
 	choose_color(clampi(profile.get_stat("color",0),0,7))
 	get_tree().auto_accept_quit=false
 	add_child(sound)
+	game.cue_requested.connect(sound.cue)
 	music_volume=profile.get_stat("music",50)
 	effect_volume=profile.get_stat("sounds",75)
 	quality=profile.get_stat("quality",2)
@@ -96,7 +97,10 @@ func _ready():
 		var crop: Image = sheet.get_region(Rect2i(i*w,0,w,sheet.get_height()))
 		textures[key] = ImageTexture.create_from_image(crop)
 
+var next_wing := 0.0
+
 func prepare(legacy:=false):
+	next_wing=0.0
 	selected.clear()
 	pressed = ""
 	ritual = ""
@@ -121,8 +125,11 @@ func _physics_process(dt):
 	elif screen == "battle":
 		game.tick(dt)
 		for f in game.flashes:
-			if f.age==0.0 and f.get("kind") not in ["overflow","bonus"]:
-				sound.cue(f.get("kind","magic"))
+			if f.age==0.0 and f.has("kind"):
+				sound.cue(f.kind)
+		if game.elapsed>=next_wing and game.squads.any(func(q):return q.get("air",false)):
+			sound.cue("wings")
+			next_wing=game.elapsed+0.68*game.pace
 		if selected:
 			selected = selected.filter(func(id): return game.sites[id].owner == 0)
 		if game.result:
@@ -216,7 +223,6 @@ func _input(e):
 		if candidate:
 			if endpoint.send({"kind":"upgrade","target":candidate.id}):
 				cancel()
-				sound.cue("click")
 			return
 	if not e.pressed:
 		if pressed and not id:
@@ -227,7 +233,6 @@ func _input(e):
 		return
 	if ritual:
 		if endpoint.send({"kind":"ability","id":ritual,"pos":pointer,"target":id}):
-			sound.cue("magic")
 			cancel()
 		else:
 			notice="Выбери своё здание со свободным местом"
@@ -239,7 +244,7 @@ func _input(e):
 			selected.erase(id)
 		else:
 			if id not in selected:
-				selected.append(id)
+				add_source(id)
 			pressed = id
 	else:
 		dispatch(id)
@@ -503,6 +508,10 @@ func choose_color(index: int):
 	for n in 4:
 		COLORS[n]=PALETTE[teams[n]]
 
+func add_source(id: String):
+	sound.cue("select" if selected.is_empty() else "group")
+	selected.append(id)
+
 func brush(a: Vector2, b: Vector2):
 	for s in game.buildings:
 		if s.owner!=0 or s.id in selected:
@@ -510,7 +519,7 @@ func brush(a: Vector2, b: Vector2):
 		var center: Vector2 = s.pos-Vector2(0,24)
 		var point := Geometry2D.get_closest_point_to_segment(center,a,b)
 		if hit(point)==s.id:
-			selected.append(s.id)
+			add_source(s.id)
 
 func soldier(team: int, race: int, form := Vector2i.ZERO) -> String:
 	return tinted("res://realtime/units/%d_%d_%d.png"%[form.x,race,form.y],COLORS[team],true)
@@ -526,11 +535,14 @@ func march(q: Dictionary):
 	var scale_in := smoothstep(0,32,distance)
 	var h: float = (33+form.y*2)*(0.55+0.45*scale_in)
 	for i in mini(1 if quality==0 else 3,q.power):
-		var phase := game.elapsed*(13 if air else 17)+i*2.1
+		var phase: float = game.elapsed*(13 if air else 17)*game.speed(q)/game.stats(q.owner).speed+i*2.1
 		var foot: Vector2 = q.pos+Vector2([0,-19,19][i],[-12,0,0][i])*scale_in
 		var lift := (15+sin(phase*0.5)*3 if air else absf(sin(phase))*2.5)*scale_in
 		art("res://realtime/art/shade.svg",foot,11,false,scale_in)
 		gait(sprite,foot-Vector2(0,h*0.5+lift),h,left,phase,air,race,0.35+0.65*scale_in)
+	for fx in game.effects:
+		if fx.actor==q.owner and fx.key=="bloodlust":
+			enchant(fx.key,q.pos-Vector2(0,32 if air else 18),fx.age)
 	badge(q.pos-Vector2(0,80 if air else 64),q.owner,q.power)
 	for shot in q.get("shots",[]):
 		var tower: Dictionary = game.sites[shot.source]
@@ -538,7 +550,13 @@ func march(q: Dictionary):
 		var end: Vector2 = q.pos-Vector2(0,32 if air else 17)
 		var t: float = 1.0-shot.left/game.rules.buildings.stone.flight
 		var center := start.lerp(end,t)-Vector2(0,104*t*(1-t))
-		stroke(center,center-start.direction_to(end)*10,Color(COLORS[shot.actor],0.65),3)
+		var tail := center
+		for i in range(1,5):
+			var u := maxf(0,t-i*0.055)
+			var point := start.lerp(end,u)-Vector2(0,104*u*(1-u))
+			stroke(tail,point,Color(COLORS[shot.actor],0.88-0.18*i),5-i)
+			tail=point
+		art("res://realtime/art/shade.svg",start.lerp(end,t)+Vector2(0,26),10,false,0.65)
 		art("boulder",center,16)
 
 func promote_rect(s: Dictionary) -> Rect2:
@@ -576,7 +594,16 @@ func building(s: Dictionary):
 	var path := "res://realtime/houses/%d_%d_%d.png"%[game.kind(s),race,s.rank]
 	var size := size_of(s)
 	var tex := path if race==3 else tinted(path,COLORS[s.owner])
-	art(tex,s.pos+Vector2(0,10-size.y/2),size.y)
+	var center: Vector2 = s.pos+Vector2(0,10-size.y/2)
+	art(tex,center,size.y)
+	if race!=3:
+		var pulse := 0.48+0.29*sin(game.elapsed*2.4+s.pos.x*0.11)
+		art(tex+".glow.png",center,size.y,false,pulse)
+		for fx in game.effects:
+			if fx.actor==s.owner and fx.key=="rage":
+				enchant(fx.key,s.pos-Vector2(0,size.y-10),fx.age)
+		if s.remaining>0:
+			renovation(s.pos,size,game.elapsed,1-s.remaining/game.rules.buildings.seconds[s.rank])
 	badge(s.pos+Vector2(0,13),s.owner,s.power)
 	if s.bonus>0:
 		var y: float = maxf(20,s.pos.y-size.y-6)
@@ -610,13 +637,18 @@ func field():
 				arrow(q.pos,game.sites[q.target].pos,COLORS[q.owner])
 	for s in game.buildings:
 		building(s)
+	for fx in game.effects:
+		var r: Dictionary = game.rules.rituals[fx.key]
+		if r.radius>0:
+			area(fx.pos,r.radius,COLORS[fx.actor])
+			storm(fx.key,fx.pos,r.radius,fx.age,quality)
 	for q in game.squads:
 		march(q)
 	for f in game.flashes:
 		if f.get("kind")=="throw":
 			continue
-		if f.get("kind")=="bonus":
-			say("+%d"%f.extra,f.pos.x,f.pos.y-45-f.age*50,24,GOLD)
+		if f.get("kind") in ["bonus","upgrade"]:
+			reward(f.pos,f.age,COLORS[f.actor],f.get("extra",0))
 			continue
 		if f.get("fallen",{}):
 			var lost: Dictionary = f.fallen
@@ -624,8 +656,12 @@ func field():
 			var body := soldier(lost.owner,game.actors[lost.owner].type,lost.form)
 			var height := (34.0 if f.air else 19.0)*(1.0-drop*drop)
 			art(body,f.pos-Vector2(0,height),38-14*drop,lost.left,1-drop)
+			dissolve(f.pos-Vector2(0,height),f.age,COLORS[lost.owner])
+		if f.get("kind")=="vanish":
+			continue
 		if f.get("kind")=="stone":
 			var hit_pos: Vector2 = f.pos-Vector2(0,32 if f.air else 17)
+			sparks(hit_pos,f.age,GOLD,8)
 			for i in 5:
 				var pos: Vector2 = hit_pos+Vector2.RIGHT.rotated(-PI*(i+1)/6)*f.age*70+Vector2(0,f.age*f.age*85)
 				art("boulder",pos,8,false,1-f.age/0.8)
@@ -634,6 +670,7 @@ func field():
 		if f.get("kind")=="zap":
 			var tower: Dictionary = game.sites[f.source]
 			bolt(tower.pos+Vector2(0,20-size_of(tower).y),f.pos-Vector2(0,36 if f.air else 22),COLORS[f.actor],f.age)
+			sparks(f.pos-Vector2(0,36 if f.air else 22),f.age,COLORS[f.actor],5,0.6)
 			say("−%d"%f.damage,f.pos.x+23,f.pos.y-34-f.age*35,15,COLORS[f.actor])
 			continue
 		if f.get("kind")=="overflow":
@@ -642,7 +679,16 @@ func field():
 		if f.has("kind"):
 			clash(f)
 			continue
-		art(f.art,f.pos-Vector2(0,20+f.age*25),60+85*f.age,false,1-f.age/0.8)
+		match f.get("ritual",""):
+			"vesuvius":
+				eruption(f.pos,f.age,game.rules.rituals.vesuvius.radius,quality)
+			"call":
+				summon(f.pos,f.age,COLORS[f.actor],game.rules.rituals.call.amount)
+			"rage","bloodlust":
+				var tint := GOLD if f.ritual=="rage" else Color("ff395e")
+				ripple(f.pos,90*sqrt(f.age),tint,1-f.age/0.8,f.age*12)
+				sparks(f.pos,f.age,tint,10)
+				say(Spells[f.ritual],f.pos.x,maxf(20,f.pos.y-30-45*f.age),17,tint)
 
 		if f.get("actor",0)>0:
 			say("Бот %d • %s"%[f.actor,Spells[f.ritual]],clampf(f.pos.x,155,1125),maxf(25,f.pos.y-98),14,COLORS[f.actor])
@@ -669,10 +715,7 @@ func hud():
 	var hint := ""
 	for fx in game.effects:
 		var rule: Dictionary = game.rules.rituals[fx.key]
-		if rule.radius:
-			area(fx.pos,rule.radius,COLORS[fx.actor])
-			art(rule.art,fx.pos,rule.radius*1.6,false,0.32+0.08*sin(game.elapsed*5))
-		else:
+		if not rule.radius:
 			say(Spells[fx.key]+" • %d с"%ceili(rule.duration-fx.age),640+290*(int(fx.key=="rage")-0.5),16+20*fx.actor,14,COLORS[fx.actor])
 	if a.place:
 		say("Выбыли   •   Место %d   •   Наблюдение"%a.place,640,675,19,GOLD)
@@ -763,6 +806,8 @@ func checkpoint(save: bool):
 		else:
 			restored_match=true
 			game = slot.session
+			game.cue_requested.connect(sound.cue)
+			next_wing=0.0
 			choose_color(game.actors[0].color)
 			for i in game.actors.size():
 				teams[i]=game.actors[i].color
@@ -894,6 +939,8 @@ func clash(f: Dictionary):
 			var v := Vector2.RIGHT.rotated(-PI*(n+1)/8.0)
 			var pos := p+v*(t-0.18)*106+Vector2(0,t*t*48)
 			stroke(pos,pos+v*7,Color(1,0.77,0.35,alpha),2)
+	if f.kind=="capture":
+		change_owner(f.pos,f.age,COLORS[f.previous],COLORS[f.team])
 	if f.kind=="capture" and t>0.25:
 		art("aura",p-Vector2(0,40*t),86+33*t,false,alpha*0.85)
 

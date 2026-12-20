@@ -1,6 +1,9 @@
 extends Node
 
-const CUES = ["click","order","impact","capture","magic","victory","defeat","count","zap","stone","throw"]
+const CUES = ["click","order","impact","capture","magic","victory","defeat","count","zap","stone","throw",
+	"select","group","build","upgrade","bonus","wings",
+	"acid_rain","locusts","call","vesuvius","bloodlust","rage"]
+signal cue_started(key: String)
 var music := AudioStreamPlayer.new()
 var bank := {}
 var voices := []
@@ -15,7 +18,7 @@ func _ready():
 	music.stream=score
 	for cue in CUES:
 		bank[cue]=load("res://realtime/audio/"+cue+".ogg")
-	for i in 6:
+	for i in 10:
 		var voice := AudioStreamPlayer.new()
 		add_child(voice)
 		voices.append(voice)
@@ -33,9 +36,12 @@ func mix(track: int, effects: int):
 
 func cue(key: String):
 	var now := Time.get_ticks_msec()
-	if DisplayServer.get_name()=="headless" or volume==0 or now-last.get(key,-500)<85:
+	if not bank.has(key) or volume==0 or now-last.get(key,-500)<85:
 		return
 	last[key]=now
+	cue_started.emit(key)
+	if DisplayServer.get_name()=="headless":
+		return
 	var player: AudioStreamPlayer = voices[index]
 	index=(index+1)%voices.size()
 	player.stream=bank[key]

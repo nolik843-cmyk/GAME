@@ -80,6 +80,7 @@ func tinted(path: String, team: Color, unit := false) -> String:
 		var img: Image = textures[path].get_image()
 		if img.is_compressed():
 			img.decompress()
+		var glow := Image.create_empty(img.get_width(),img.get_height(),false,Image.FORMAT_RGBA8) if not unit else null
 		for y in img.get_height():
 			for x in img.get_width():
 				var c := img.get_pixel(x,y)
@@ -92,8 +93,16 @@ func tinted(path: String, team: Color, unit := false) -> String:
 					var light := Color.from_hsv(team.h,maxf(0.62,team.s),c.v,c.a)
 					if unit:
 						light.v=minf(1,light.v*1.35)
+					elif weight>0.35:
+						glow.set_pixel(x,y,Color(team.lightened(0.35),weight*c.a))
 					img.set_pixel(x,y,c.lerp(light,weight))
+		if glow:
+			glow.resize(maxi(1,img.get_width()/5),maxi(1,img.get_height()/5),Image.INTERPOLATE_LANCZOS)
+			glow.resize(img.get_width(),img.get_height(),Image.INTERPOLATE_BILINEAR)
+			textures[alias+".glow.png"]=ImageTexture.create_from_image(glow)
 		textures[alias]=ImageTexture.create_from_image(img)
+	if recording and not unit and not FileAccess.file_exists(alias+".glow.png"):
+		textures[alias+".glow.png"].get_image().save_png(alias+".glow.png")
 	if recording and not FileAccess.file_exists(alias):
 		textures[alias].get_image().save_png(alias)
 	return alias
@@ -119,38 +128,48 @@ func bolt(a: Vector2,b: Vector2,color: Color,age: float):
 		stroke(last,pt,Color(color,0.23),9)
 		stroke(last,pt,color,4)
 		stroke(last,pt,WHITE,1.3)
+		if i in [3,7]:
+			var fork := pt+side*(12 if i==3 else -15)
+			stroke(pt,fork,Color(color,0.84),2)
+			stroke(fork,fork+a.direction_to(b)*9,Color(WHITE,0.74),1)
 		last=pt
 
 # Локальные шарниры заданы в долях кадра. Зеркалится весь скелет вместе с позой.
-func limb(tex: Texture2D, region: Rect2, pivot: Vector2, angle: float, base: Transform2D, opacity: float):
+func limb(key: String, region: Rect2, pivot: Vector2, angle: float, base: Transform2D, opacity: float):
+	var tex: Texture2D = textures[key]
 	var size := tex.get_size()
 	var axis := pivot*size
 	var transform := base*Transform2D(angle,axis)
-	draw_set_transform_matrix(transform)
 	var src := Rect2(region.position*size,region.size*size)
+	if recording:
+		var offset := transform.translated_local(-axis)
+		frame.append(["limb",offset.origin.x,offset.origin.y,offset.x.x,offset.x.y,offset.y.x,offset.y.y,key,opacity,src.position.x,src.position.y,src.size.x,src.size.y,size.x,size.y])
+		return
+	draw_set_transform_matrix(transform)
 	draw_texture_rect_region(tex,Rect2(src.position-axis,src.size),src,Color(1,1,1,opacity))
 
 func gait(key: String, p: Vector2, height: float, left: bool, phase: float, air: bool, race: int, opacity: float):
 	var tex: Texture2D = textures[key]
-	if recording or not is_inside_tree():
+	if not is_inside_tree():
 		art(key,p,height,left,opacity)
 		return
 	var k := height/tex.get_height()
 	var pose := Transform2D(0,Vector2(-k if left else k,k),0,p).translated_local(-tex.get_size()*0.5)
-	var swing := sin(phase)
+	var swing := sin(phase)+0.10*sin(phase*2)
 	if air:
 		# У крылатого волка оба крыла расположены выше плеч.
 		var split := 0.39 if race==0 else 0.34
 		var bottom := 0.43 if race==0 else 0.56
-		limb(tex,Rect2(0,0,split,bottom),Vector2(split,bottom*0.68),swing*0.24,pose,opacity)
-		limb(tex,Rect2(1-split,0,split,bottom),Vector2(1-split,bottom*0.68),-swing*0.24,pose,opacity)
-		limb(tex,Rect2(split,0,1-2*split,bottom),Vector2.ZERO,0,pose,opacity)
-		limb(tex,Rect2(0,bottom,1,1-bottom),Vector2.ZERO,0,pose,opacity)
+		limb(key,Rect2(0,0,split,bottom),Vector2(split,bottom*0.68),swing*0.31,pose,opacity)
+		limb(key,Rect2(1-split,0,split,bottom),Vector2(1-split,bottom*0.68),-swing*0.31,pose,opacity)
+		limb(key,Rect2(split,0,1-2*split,bottom),Vector2.ZERO,0,pose,opacity)
+		limb(key,Rect2(0,bottom,1,1-bottom),Vector2.ZERO,0,pose,opacity)
 	else:
 		var hip := 0.67
 		var cut := 0.54
-		limb(tex,Rect2(0,hip,cut,1-hip),Vector2(0.43,hip),swing*0.21,pose,opacity)
-		limb(tex,Rect2(cut,hip,1-cut,1-hip),Vector2(0.62,hip),-swing*0.21,pose,opacity)
-		limb(tex,Rect2(0,0,0.28,hip),Vector2(0.28,0.40),0.10*sin(phase+0.7),pose,opacity)
-		limb(tex,Rect2(0.28,0,0.72,hip),Vector2.ZERO,0,pose,opacity)
-	draw_set_transform_matrix(Transform2D.IDENTITY)
+		limb(key,Rect2(0,hip,cut,1-hip),Vector2(0.43,hip),swing*0.24,pose,opacity)
+		limb(key,Rect2(cut,hip,1-cut,1-hip),Vector2(0.62,hip),-swing*0.24,pose,opacity)
+		limb(key,Rect2(0,0,0.28,hip),Vector2(0.28,0.40),0.10*sin(phase+0.7),pose,opacity)
+		limb(key,Rect2(0.28,0,0.72,hip),Vector2.ZERO,0,pose,opacity)
+	if not recording:
+		draw_set_transform_matrix(Transform2D.IDENTITY)

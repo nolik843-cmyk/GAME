@@ -19,6 +19,7 @@ var buildings := []
 var squads := []
 var actors := []
 var flashes := []
+signal cue_requested(key: String)
 var elapsed := 0.0
 var result := ""
 var difficulty := 2
@@ -201,7 +202,7 @@ func advance(site: Dictionary, dt: float):
 			site.remaining=0.0
 			site.rank+=1
 			actors[site.owner].improved+=1
-			flashes.append({"age":0.0,"pos":site.pos,"art":"aura"})
+			flashes.append({"kind":"upgrade","age":0.0,"pos":site.pos,"actor":site.owner})
 	var space: int = capacity(site)-site.power
 	if space<=0 or site.reload>0 or blocked>=dt:
 		return
@@ -224,6 +225,7 @@ func command(actor: int, data: Dictionary) -> bool:
 			return false
 		site.power-=price(site)
 		site.remaining=rules.buildings.seconds[site.rank]
+		cue_requested.emit("build")
 		return true
 	if data.get("kind") != "dispatch" or not data.get("sources") is Array or not data.get("target") is String:
 		return false
@@ -276,10 +278,11 @@ func duel(a: Dictionary, b: Dictionary, field: String):
 func arrive(group: Dictionary):
 	var site: Dictionary = sites[group.target]
 	if site.owner != group.owner:
+		var previous: int = site.owner
 		duel(group,site,"defense")
 		if site.owner==NEUTRAL:
 			site.progress=0.0
-		flashes.append({"pos":site.pos,"age":0.0,"art":"fire","team":group.owner,"form":form(group),"unit":actors[group.owner].type,
+		flashes.append({"pos":site.pos,"age":0.0,"art":"fire","previous":previous,"team":group.owner,"form":form(group),"unit":actors[group.owner].type,
 			"kind":"capture" if group.power>0 else "impact","target":site.id})
 		if group.power > 0:
 			site.owner = group.owner

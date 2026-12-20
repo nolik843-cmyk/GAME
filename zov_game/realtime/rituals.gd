@@ -20,6 +20,8 @@ static func damage(s, actor: int, p: Vector2, r: Dictionary):
 			var loss := mini(q.power,int(r.damage))
 			s.casualties(actor,q.owner,loss)
 			q.power-=loss
+			if q.power==0:
+				s.flashes.append({"kind":"vanish","age":0.0,"fallen":s.fallen(q),"pos":q.pos,"air":s.flying(q)})
 	for i in range(s.squads.size()-1,-1,-1):
 		if s.squads[i].power<=0:
 			s.squads.remove_at(i)
@@ -48,6 +50,7 @@ static func cast(s, actor: int, key: String, p: Vector2, target: String) -> bool
 			damage(s,actor,p,r)
 	if r.duration>0:
 		s.effects.append({"key":key,"actor":actor,"pos":p,"age":0.0,"ticks":0})
+	s.cue_requested.emit(key)
 	s.flashes.append({"pos":p,"age":0.0,"art":r.art,"actor":actor,"ritual":key})
 	return true
 
