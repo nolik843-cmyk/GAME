@@ -137,7 +137,7 @@ func run():
 	s.advance(tower,2.0)
 	check(air.power==7 and tower.progress>0,"Своих не трогать")
 	tower.power=200
-	check(s.radius(tower)==110,"Ограничение радиуса")
+	check(s.radius(tower)==137.5,"Ограничение радиуса")
 	var high=s.sites.site_10
 	high.owner=2
 	high.power=199

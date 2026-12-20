@@ -33,7 +33,31 @@ func test_siege():
 					s.arrive(squad(0,amount,b,Vector2.ZERO,air))
 					check(b.owner==(0 if amount==need else owner),"Штурм "+b.id+" отрядом "+str(amount))
 
+func test_range():
+	var s=Session.new()
+	s.start("rail_yard",2,2,[0,1],{},[0,1,4],{"legacy":true})
+	for key in ["site_7","site_9"]:
+		var tower=s.sites[key]
+		for owner in [4,0,1,2]:
+			tower.owner=owner
+			for rank in 4:
+				tower.rank=rank
+				for count in [0,25,50,100,200,491]:
+					tower.power=count
+					var r := 1.25*(50.0+0.6*mini(count,100))
+					check(is_equal_approx(s.radius(tower),r),"Радиус "+key)
+					for axis in [Vector2.RIGHT,Vector2.DOWN*0.5]:
+						var q=squad((owner+1)%3,40,tower,axis*(r+1))
+						s.squads=[q]
+						tower.reload=0.0
+						s.defend(tower,0.01)
+						check(tower.reload==0.0,"Вне зоны "+key)
+						q.pos=tower.pos+axis*r
+						s.defend(tower,0.01)
+						check(tower.reload>0.0,"На границе "+key)
+
 func run():
+	test_range()
 	test_siege()
 	var s=Session.new()
 	for id in Maps.available():
