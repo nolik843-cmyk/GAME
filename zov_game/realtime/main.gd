@@ -117,12 +117,13 @@ func prepare(legacy:=false):
 	pressed = ""
 	ritual = ""
 	receipt.clear()
-	game.start(map_id,faction,level,rivals,profile.bonuses(),teams,{"legacy":legacy,"pace":SPEEDS[pace_index],"spells":spells_on,"unlock":profile.level(),"opened":profile.opened()})
+	var pattern := -1 if legacy else Session.Patterns.choose(profile,map_id)
+	game.start(map_id,faction,level,rivals,profile.bonuses(),teams,{"legacy":legacy,"pattern":pattern,"pace":SPEEDS[pace_index],"spells":spells_on,"unlock":profile.level(),"opened":profile.opened()})
 	trim_cache()
 	if not legacy:
 		var recent: Array=profile.get_stat("recent",[]).duplicate()
 		recent.append(map_id)
-		profile.update("recent",recent.slice(-Maps.HISTORY_LIMIT))
+		Session.Patterns.remember(profile,map_id,pattern,recent.slice(-Maps.HISTORY_LIMIT))
 	screen = "count"
 	countdown = 4
 	buttons.clear()
@@ -772,6 +773,8 @@ func overlay():
 	if screen == "count":
 		say("Бой начинается" if countdown>3 else str(ceili(countdown)),640,354,44 if countdown>3 else 92,GOLD)
 		say(cities[map_id],640,250,27,GOLD)
+		if game.pattern>=0:
+			say("Расстановка · "+Session.Patterns.NAMES[game.pattern],640,291,19,MINT)
 		say("Выбери своё здание и цель   •   Shift для группы   •   ПКМ для отмены",640,448,19)
 	elif screen == "pause":
 		panel(Rect2(417,157,446,406))

@@ -10,10 +10,10 @@ static func save(game: Session, id: String, path := PATH) -> bool:
 	var options := {
 		"pace":game.pace,"unlock":game.unlock,"opened":game.opened,
 		"spells":game.spells,"legacy":game.legacy,"effects":game.effects,
-		"bots":game.bots,"ai_state":game.ai_random.state
+		"pattern":game.pattern,"bots":game.bots,"ai_state":game.ai_random.state
 	}
 	var payload := [id,game.difficulty,game.elapsed,game.actors,game.sites,
-		game.squads,5,game.match_id,game.modifiers,options]
+		game.squads,6,game.match_id,game.modifiers,options]
 	var dest := ProjectSettings.globalize_path(path)
 	var temp := dest+".tmp"
 	var f := FileAccess.open(temp,FileAccess.WRITE)
@@ -53,10 +53,15 @@ static func restore(path := PATH) -> Dictionary:
 	var old: bool = data.size()<10
 	var options := {"legacy":true}
 	if not old:
-		if data[6] not in [4,5] or not compatible({"pace":1.0,"unlock":1,"spells":true,"legacy":false,"effects":[]},data[9]):
+		if data[6] not in [4,5,6] or not compatible({"pace":1.0,"unlock":1,"spells":true,"legacy":false,"effects":[]},data[9]):
 			return {}
 		options=data[9]
-		if data[6]==5:
+		if data[6]==6:
+			if not options.get("pattern") is int or options.pattern < -1 or options.pattern>=Session.Patterns.ROWS.size():
+				return {}
+		else:
+			options.erase("pattern")
+		if data[6]>=5:
 			if not compatible({"bots":true,"ai_state":0,"opened":[]},options):
 				return {}
 			for key in options.opened:
@@ -73,7 +78,7 @@ static func restore(path := PATH) -> Dictionary:
 				return {}
 	state.start(data[0],0,data[1],[1,2,0].slice(0,count-1),{},[0,1,4,2],options)
 	state.effects=options.get("effects",[])
-	if not old and data[6]==5:
+	if not old and data[6]>=5:
 		state.bots=options.bots
 		state.ai_random.state=options.ai_state
 	var used := []

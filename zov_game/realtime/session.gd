@@ -12,6 +12,8 @@ var ai_random := RandomNumberGenerator.new()
 var spells := true
 var pace := 1.0
 var unlock := 1
+const Patterns = preload("res://maps/patterns.gd")
+var pattern := -1
 var legacy := false
 var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://realtime/balance.json"))
 var sites := {}
@@ -62,7 +64,14 @@ func start(id: String, faction: int, level: int, rivals := [], upgrades := {}, c
 		actors.append({"color":colors[i], "type": faction if i==0 else rivals[i-1], "energy":rules.energy.initial,
 			"next":rules.bot_interval[level]+i*0.35, "grown":0, "captures":0, "sent":0,"used":[],"spent":0,"killed":0,"lost":0,"improved":0,"place":0})
 	set_modifiers(upgrades)
-	var layout: Array = city.buildings if legacy else Formation.new().build(city,actors.size())
+	pattern=-1 if legacy else options.get("pattern",-1)
+	var builder := Formation.new()
+	var layout: Array
+	if pattern>=0:
+		Patterns.fill(builder,city,actors.size(),pattern)
+		layout=builder.items
+	else:
+		layout=city.buildings if legacy else builder.build(city,actors.size())
 	for site in layout:
 		if legacy:
 			site.pos = (site.pos - Vector2(247,82))*Vector2(1280.0/1015,644.0/618)
