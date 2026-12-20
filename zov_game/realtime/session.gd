@@ -169,8 +169,9 @@ func recover(site: Dictionary, dt: float):
 	if site.power>=site.initial:
 		site.progress=0.0
 		return
+	var proximity := float(rules.neutral.approach) ** 2
 	for q in squads:
-		if q.power>0 and q.target==site.id and q.pos.distance_to(site.pos)<=rules.neutral.approach:
+		if q.power>0 and q.target==site.id and q.pos.distance_squared_to(site.pos)<=proximity:
 			return
 	site.progress+=dt
 	var count := floori(site.progress+0.000001)
@@ -310,6 +311,33 @@ func arrive(group: Dictionary):
 func form(q: Dictionary) -> Vector2i:
 	return Vector2i(int(flying(q)),q.get("rank",0))
 
+# В больших боях индексируем соседние полосы в порядке отправки.
+# Порядок пар важен при одновременном столкновении трёх армий.
+func contacts():
+	var width := float(rules.contact_distance)
+	var limit := width * width
+	var bands := {}
+	if squads.size() >= 32:
+		for j in squads.size():
+			var column := floori(squads[j].pos.x / width)
+			for k in range(column-1,column+2):
+				bands.get_or_add(k,[]).append(j)
+	for i in squads.size():
+		var a: Dictionary = squads[i]
+		if a.power <= 0:
+			continue
+		var candidates: Array = range(i+1,squads.size()) if bands.is_empty() else bands[floori(a.pos.x / width)]
+		for j in candidates:
+			if a.power <= 0:
+				break
+			if j <= i:
+				continue
+			var b: Dictionary = squads[j]
+			if b.power and a.owner != b.owner and a.pos.distance_squared_to(b.pos) <= limit:
+				duel(a,b,"attack")
+				flashes.append({"pos":a.pos.lerp(b.pos,0.5),"age":0.0,"art":"fire","kind":"impact",
+					"form":form(a),"other":form(b),"team":a.owner,"enemy":b.owner,"unit":actors[a.owner].type,"foe":actors[b.owner].type})
+
 func tick(dt: float):
 	if result:
 		return
@@ -342,14 +370,7 @@ func tick(dt: float):
 		return
 	for q in squads:
 		q.pos = q.pos.move_toward(sites[q.target].pos,dt*speed(q))
-	for i in squads.size():
-		var a: Dictionary = squads[i]
-		for j in range(i+1,squads.size()):
-			var b: Dictionary = squads[j]
-			if a.power and b.power and a.owner != b.owner and a.pos.distance_squared_to(b.pos) <= rules.contact_distance*rules.contact_distance:
-				duel(a,b,"attack")
-				flashes.append({"pos":a.pos.lerp(b.pos,0.5),"age":0.0,"art":"fire","kind":"impact",
-					"form":form(a),"other":form(b),"team":a.owner,"enemy":b.owner,"unit":actors[a.owner].type,"foe":actors[b.owner].type})
+	contacts()
 	for q in squads:
 		if q.power and q.pos == sites[q.target].pos:
 			arrive(q)

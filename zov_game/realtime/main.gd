@@ -99,6 +99,18 @@ func _ready():
 
 var next_wing := 0.0
 
+func trim_cache():
+	# Оставляем только расцветки нынешних участников и текущий фон.
+	var active := []
+	for actor in game.actors:
+		var color: String = PALETTE[actor.color].to_html(false)
+		active.append(color)
+	for key in textures.keys():
+		if key in backgrounds.values() and key != game.background:
+			textures.erase(key)
+		elif key.begins_with("user://") and key.get_file().trim_prefix("mob_").get_slice("_",0) not in active:
+			textures.erase(key)
+
 func prepare(legacy:=false):
 	next_wing=0.0
 	selected.clear()
@@ -106,6 +118,7 @@ func prepare(legacy:=false):
 	ritual = ""
 	receipt.clear()
 	game.start(map_id,faction,level,rivals,profile.bonuses(),teams,{"legacy":legacy,"pace":SPEEDS[pace_index],"spells":spells_on,"unlock":profile.level(),"opened":profile.opened()})
+	trim_cache()
 	if not legacy:
 		var recent: Array=profile.get_stat("recent",[]).duplicate()
 		recent.append(map_id)
@@ -171,9 +184,9 @@ func _input(e):
 			action("profile")
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.ctrl_pressed:
-		if e.keycode==KEY_S and screen in ["battle","pause"]:
+		if (e.keycode==KEY_S or e.physical_keycode==KEY_S) and screen in ["battle","pause"]:
 			checkpoint(true)
-		if e.keycode==KEY_L and screen in ["battle","menu","pause"]:
+		if (e.keycode==KEY_L or e.physical_keycode==KEY_L) and screen in ["battle","menu","pause"]:
 			checkpoint(false)
 		return
 	if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
@@ -808,6 +821,7 @@ func checkpoint(save: bool):
 			game = slot.session
 			game.cue_requested.connect(sound.cue)
 			next_wing=0.0
+			trim_cache()
 			choose_color(game.actors[0].color)
 			for i in game.actors.size():
 				teams[i]=game.actors[i].color
@@ -920,6 +934,12 @@ func apply_options():
 		var mode := Window.MODE_FULLSCREEN if fullscreen else Window.MODE_WINDOWED
 		if window.mode!=mode:
 			window.mode=mode
+		if not fullscreen and window.mode==Window.MODE_WINDOWED:
+			var desktop := DisplayServer.screen_get_usable_rect(window.current_screen)
+			var room := desktop.size - Vector2i(32,64)
+			if room.x>0 and room.y>0 and (window.size.x>room.x or window.size.y>room.y):
+				window.size=Vector2i(Vector2(1280,720)*minf(room.x/1280.0,room.y/720.0))
+				window.position=desktop.position+(desktop.size-window.size)/2
 
 func clash(f: Dictionary):
 	var t: float = f.age/0.8
