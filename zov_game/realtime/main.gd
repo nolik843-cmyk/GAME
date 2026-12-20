@@ -14,7 +14,9 @@ var COLORS := [PALETTE[0],PALETTE[1],PALETTE[4],PALETTE[2],Color("c4cbd3")]
 const LEVELS = ["Очень лёгкий","Лёгкий","Средний","Сложный","Эксперт"]
 const CENTER = Vector2(640,360)
 var game := Session.new()
-var endpoint := Local.new(0,game.command)
+var me := 0
+var room := preload("res://network/room.gd").new()
+var endpoint = Local.new(0,game.command)
 var profile := Profile.new()
 var receipt := {}
 var pending := ""
@@ -62,6 +64,7 @@ func battle_preferences():
 	spells_on=profile.get_stat("spells_on",true)
 
 func _ready():
+	add_child(room)
 	battle_preferences()
 	choose_color(clampi(profile.get_stat("color",0),0,7))
 	get_tree().auto_accept_quit=false
@@ -129,6 +132,12 @@ func prepare(legacy:=false):
 	buttons.clear()
 
 func _physics_process(dt):
+	room.poll(dt)
+	if room.phase!="off" and not room.host:
+		if notice_until and Time.get_ticks_msec()>=notice_until:
+			notice_until=0
+			queue_redraw()
+		return
 	if screen == "count":
 		var old := ceili(countdown)
 		countdown -= dt
@@ -136,6 +145,8 @@ func _physics_process(dt):
 			sound.cue("count")
 		if countdown <= 0:
 			screen = "battle"
+			if room.host:
+				room.phase="battle"
 	elif screen == "battle":
 		game.tick(dt)
 		for f in game.flashes:
@@ -145,11 +156,18 @@ func _physics_process(dt):
 			sound.cue("wings")
 			next_wing=game.elapsed+0.68*game.pace
 		if selected:
-			selected = selected.filter(func(id): return game.sites[id].owner == 0)
+			selected = selected.filter(func(id): return game.sites[id].owner == me)
 		if game.result:
 			screen = "result"
 			sound.cue("victory" if game.result=="Победа" else "defeat")
-			receipt=profile.finish(game)
+			if room.host:
+				room.sync(true)
+				room.phase="done"
+				room.quitting=false
+			else:
+				receipt=profile.finish(game)
+	if room.host:
+		room.sync()
 	if notice_until and Time.get_ticks_msec()>=notice_until:
 		notice_until=0
 		queue_redraw()
@@ -168,7 +186,7 @@ func hit(p: Vector2) -> String:
 	return key
 
 func dispatch(target: String):
-	var sources := selected.filter(func(id): return id != target and game.sites[id].owner==0 and game.available(game.sites[id]) > 0)
+	var sources := selected.filter(func(id): return id != target and game.sites[id].owner==me and game.available(game.sites[id]) > 0)
 	if endpoint.send({"kind":"dispatch","sources":sources,"target":target}):
 		sound.cue("order")
 	selected.clear()
@@ -180,11 +198,17 @@ func _input(e):
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F11:
 		action("fullscreen")
 		return
+	if e is InputEventKey and screen=="friends":
+		if e.pressed and e.keycode==KEY_ESCAPE:
+			action("lan_exit")
+		return
 	if editor.visible and e is InputEventKey:
 		if e.pressed and e.keycode==KEY_ESCAPE:
 			action("profile")
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.ctrl_pressed:
+		if room.phase!="off":
+			return
 		if (e.keycode==KEY_S or e.physical_keycode==KEY_S) and screen in ["battle","pause"]:
 			checkpoint(true)
 		if (e.keycode==KEY_L or e.physical_keycode==KEY_L) and screen in ["battle","menu","pause"]:
@@ -195,6 +219,8 @@ func _input(e):
 		feedback=""
 		if screen == "battle" and (ritual or selected):
 			cancel()
+		elif room.phase!="off":
+			action("lan_exit" if screen=="result" else "lan_confirm")
 		elif screen == "battle":
 			screen = "pause"
 		elif screen == "pause":
@@ -225,9 +251,9 @@ func _input(e):
 				buttons.clear()
 				action(key)
 				return
-	if screen != "battle":
+	if screen != "battle" or room.quitting:
 		return
-	if game.actors[0].place or (game.spells and Rect2(385,630,510,90).has_point(pointer)):
+	if game.actors[me].place or (game.spells and Rect2(385,630,510,90).has_point(pointer)):
 		if not e.pressed and pressed:
 			cancel()
 		return
@@ -253,7 +279,7 @@ func _input(e):
 			notice_until=Time.get_ticks_msec()+1500
 	elif not id:
 		cancel()
-	elif game.sites[id].owner == 0 and (e.shift_pressed or not selected or id in selected):
+	elif game.sites[id].owner == me and (e.shift_pressed or not selected or id in selected):
 		if e.shift_pressed and id in selected:
 			selected.erase(id)
 		else:
@@ -270,6 +296,12 @@ func cancel():
 
 func action(key: String):
 	queue_redraw()
+	if key=="friends":
+		room.open()
+		return
+	if key.begins_with("lan_"):
+		room.action(key)
+		return
 	sound.cue("click")
 	if key=="settings":
 		previous_screen=screen
@@ -340,7 +372,7 @@ func action(key: String):
 		random_setup()
 		profile.update("rivals",rivals)
 	elif Spells.has(key):
-		if not Session.Magic.allowed(game,0,key):
+		if not Session.Magic.allowed(game,me,key):
 			return
 		var next := "" if key == ritual else key
 		cancel()
@@ -381,7 +413,9 @@ func render():
 		return
 	art(backgrounds[map_id],CENTER,720,false,1,1280)
 	box(Rect2(0,0,1280,720),Color("02081497"))
-	if screen == "menu":
+	if screen=="friends":
+		room.draw_room()
+	elif screen == "menu":
 		menu()
 	elif screen == "prep":
 		prep()
@@ -479,7 +513,7 @@ func spell_list() -> Array:
 
 func info():
 	panel(Rect2(236,120,808,485))
-	var titles := {"top":"Топ 100","friends":"Игра с друзьями","rituals":"Допы","settings":"Настройки"}
+	var titles := {"top":"Топ 100","rituals":"Допы","settings":"Настройки"}
 	say(titles[screen],640,180,32,GOLD)
 	match screen:
 		"settings":
@@ -504,9 +538,6 @@ func info():
 		"top":
 			say("Мировая таблица недоступна в локальной игре.",640,280)
 			say("Сыграно боёв   %d       Победы   %d       Доля побед   %s"%[profile.get_stat("games"),profile.get_stat("wins"),profile.rate()],640,355,20,MINT)
-		"friends":
-			say("Для приглашений нужна сетевая игра.",640,300)
-			button("prep","Играть с ботами",460,380,360)
 	button("pause" if screen=="settings" and previous_screen=="pause" else "menu","Назад",490,533,300)
 
 func badge(p: Vector2,owner: int,count: int):
@@ -528,7 +559,7 @@ func add_source(id: String):
 
 func brush(a: Vector2, b: Vector2):
 	for s in game.buildings:
-		if s.owner!=0 or s.id in selected:
+		if s.owner!=me or s.id in selected:
 			continue
 		var center: Vector2 = s.pos-Vector2(0,24)
 		var point := Geometry2D.get_closest_point_to_segment(center,a,b)
@@ -578,7 +609,7 @@ func promote_rect(s: Dictionary) -> Rect2:
 
 func promote_at(point: Vector2) -> Dictionary:
 	for s in game.buildings:
-		if s.owner==0 and s.rank<3 and s.remaining==0 and promote_rect(s).has_point(point):
+		if s.owner==me and s.rank<3 and s.remaining==0 and promote_rect(s).has_point(point):
 			return s
 	return {}
 
@@ -628,7 +659,7 @@ func building(s: Dictionary):
 		var ratio: float = 1.0-s.remaining/game.rules.buildings.seconds[s.rank]
 		box(Rect2(s.pos.x-26,s.pos.y-9,52,7),INK)
 		box(Rect2(s.pos.x-25,s.pos.y-8,50*ratio,5),GOLD)
-	elif s.owner==0 and s.rank<3 and not ritual:
+	elif s.owner==me and s.rank<3 and not ritual:
 		var icon := "promote" if s.power>=game.price(s) else "locked"
 		art("res://realtime/art/"+icon+".svg",promote_rect(s).get_center(),32)
 
@@ -643,11 +674,11 @@ func field():
 		mark(game.sites[hover].pos,COLORS[game.sites[hover].owner])
 	for id in selected:
 		var p: Vector2 = game.sites[id].pos
-		mark(p,COLORS[0])
-		arrow(p,game.sites[hover].pos if hover else pointer,COLORS[0])
+		mark(p,COLORS[me])
+		arrow(p,game.sites[hover].pos if hover else pointer,COLORS[me])
 	if paths:
 		for q in game.squads:
-			if q.owner==0:
+			if q.owner==me:
 				arrow(q.pos,game.sites[q.target].pos,COLORS[q.owner])
 	for s in game.buildings:
 		building(s)
@@ -704,12 +735,12 @@ func field():
 				sparks(f.pos,f.age,tint,10)
 				say(Spells[f.ritual],f.pos.x,maxf(20,f.pos.y-30-45*f.age),17,tint)
 
-		if f.get("actor",0)>0:
-			say("Бот %d • %s"%[f.actor,Spells[f.ritual]],clampf(f.pos.x,155,1125),maxf(25,f.pos.y-98),14,COLORS[f.actor])
+		if f.get("actor",me)!=me:
+			say("%s • %s"%[participant(f.actor),Spells[f.ritual]],clampf(f.pos.x,155,1125),maxf(25,f.pos.y-98),14,COLORS[f.actor])
 
 	if upgrade:
 		tooltip(upgrade)
-	elif hover and selected and game.sites[hover].owner==0 and game.sites[hover].power>=game.capacity(game.sites[hover]):
+	elif hover and selected and game.sites[hover].owner==me and game.sites[hover].power>=game.capacity(game.sites[hover]):
 		say("Гарнизон полон. Подкрепление пропадёт",640,32,17,GOLD)
 
 func area(center: Vector2, radius: float, color: Color):
@@ -720,12 +751,27 @@ func area(center: Vector2, radius: float, color: Color):
 		stroke(prev,next,color,1.5)
 		prev=next
 
+func participant(i: int) -> String:
+	if i==me:
+		return "Вы"
+	return str(room.members[i].name) if room.phase!="off" else "Бот %d"%i
+
 func hud():
-	button("pause","Пауза",1159,12,107,36)
+	if room.phase!="off":
+		button("lan_confirm","Выйти",1159,12,107,36)
+		say("Вы",217,26,16,COLORS[me])
+		if room.quitting:
+			panel(Rect2(338,263,604,183))
+			say("Выход завершит бой для всех участников",640,311,22,GOLD)
+			button("lan_confirm","Остаться",380,358,245,52,true)
+			button("lan_exit","Завершить бой",655,358,245,52)
+			return
+	else:
+		button("pause","Пауза",1159,12,107,36)
 	say("×%s   •   %02d:%02d"%[str(game.pace).replace(".",","),int(game.elapsed)/60,int(game.elapsed)%60],103,26,16,GOLD)
-	if not game.spells and not game.actors[0].place:
+	if not game.spells and not game.actors[me].place:
 		return
-	var a: Dictionary = game.actors[0]
+	var a: Dictionary = game.actors[me]
 	var hint := ""
 	for fx in game.effects:
 		var rule: Dictionary = game.rules.rituals[fx.key]
@@ -737,7 +783,7 @@ func hud():
 	if ritual:
 		var radius: float = game.rules.rituals[ritual].radius
 		if radius>0:
-			area(pointer,radius,COLORS[0])
+			area(pointer,radius,COLORS[me])
 		art(icon(ritual),pointer,42,false,0.75)
 	panel(Rect2(385,630,510,88))
 	var keys := spell_list()
@@ -745,7 +791,7 @@ func hud():
 		var key: String = keys[i]
 		var r: Dictionary = game.rules.rituals[key]
 		var x := 399+i*75
-		var ready := Session.Magic.allowed(game,0,key)
+		var ready := Session.Magic.allowed(game,me,key)
 		button(key,"",x,636,62,52,key==ritual)
 		art(icon(key),Vector2(x+31,662),48,false,1.0 if ready else 0.39)
 		var status := ""
@@ -794,7 +840,7 @@ func overlay():
 			say(labels[j],columns[j],243,16,MUTED)
 		for i in game.actors.size():
 			var a = game.actors[i]
-			var row := [a.place,("Бот %d · "%i if i else "Вы · ")+game.stats(i).name,a.grown,a.killed,a.lost,a.captures,a.improved,a.used.size(),a.spent]
+			var row := [a.place,(participant(i) if room.phase!="off" else ("Бот %d · "%i if i else "Вы · ")+game.stats(i).name),a.grown,a.killed,a.lost,a.captures,a.improved,a.used.size(),a.spent]
 			for j in columns.size():
 				say(row[j],columns[j],293+46*(a.place-1),17,COLORS[i])
 		for i in game.actors.size():
@@ -802,6 +848,10 @@ func overlay():
 			if Rect2(70,272+46*(a.place-1),1130,42).has_point(pointer):
 				var names: Array = a.used.map(func(k): return Spells[k])
 				say(("Допы не применялись" if not names else ", ".join(names))+"   •   Энергии потрачено %d"%a.spent,640,462,15,COLORS[i])
+		if room.phase=="done":
+			say("Дружеская игра   •   Рейтинг не изменён",640,493,18,GOLD)
+			button("lan_exit","В меню",470,527,340,46,true)
+			return
 		if receipt.has("error"):
 			say(receipt.error,640,493,18,GOLD)
 		elif receipt:
@@ -977,6 +1027,8 @@ func close_game():
 	if closing:
 		return
 	closing=true
+	if room.peer:
+		room.stop()
 	set_physics_process(false)
 	set_process_input(false)
 	editor.hide()
