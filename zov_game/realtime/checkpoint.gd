@@ -10,7 +10,7 @@ static func save(game: Session, id: String, path := PATH) -> bool:
 	var options := {
 		"pace":game.pace,"unlock":game.unlock,"opened":game.opened,
 		"spells":game.spells,"legacy":game.legacy,"effects":game.effects,
-		"pattern":game.pattern,"bots":game.bots,"ai_state":game.ai_random.state
+		"v3":true,"custom":game.custom,"pattern":game.pattern,"bots":game.bots,"ai_state":game.ai_random.state
 	}
 	var payload := [id,game.difficulty,game.elapsed,game.actors,game.sites,
 		game.squads,6,game.match_id,game.modifiers,options]
@@ -56,8 +56,9 @@ static func restore(path := PATH) -> Dictionary:
 		if data[6] not in [4,5,6] or not compatible({"pace":1.0,"unlock":1,"spells":true,"legacy":false,"effects":[]},data[9]):
 			return {}
 		options=data[9]
+		options.original=not options.has("v3")
 		if data[6]==6:
-			if not options.get("pattern") is int or options.pattern < -1 or options.pattern>=Session.Patterns.ROWS.size():
+			if not options.get("pattern") is int or options.pattern < -1 or options.pattern>=Session.Patterns.NAMES.size():
 				return {}
 		else:
 			options.erase("pattern")
@@ -164,3 +165,4 @@ static func compatible(template: Dictionary, value) -> bool:
 		if typeof(template[key])!=typeof(value.get(key)):
 			return false
 	return true
+

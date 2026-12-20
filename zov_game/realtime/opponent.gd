@@ -13,7 +13,7 @@ static func intercept(s, actor: int, source, enemy) -> bool:
 	var velocity: Vector2 = enemy.pos.direction_to(s.sites[enemy.target].pos)*s.speed(enemy)
 	var gap: Vector2 = source.pos-enemy.pos
 	for goal in s.sites.values():
-		if goal.owner==actor:
+		if s.allied(goal.owner,actor):
 			continue
 		var relative: Vector2 = source.pos.direction_to(goal.pos)*speed-velocity
 		if relative.length_squared()<0.001:
@@ -42,7 +42,7 @@ static func play(s,actor: int):
 		strength[b.owner] = strength.get(b.owner,0)+b.power
 	for q in s.squads:
 		strength[q.owner] = strength.get(q.owner,0)+q.power
-		if q.owner==actor:
+		if s.allied(q.owner,actor):
 			targeted[q.target] = true
 		elif s.sites[q.target].owner==actor:
 			incoming.append(q)
@@ -107,7 +107,7 @@ static func play(s,actor: int):
 	if assault:
 		limit = maxi(2,limit) if s.elapsed<120 else 20
 	for target in s.sites.values():
-		if target.owner==actor or targeted.has(target.id):
+		if s.allied(target.owner,actor) or targeted.has(target.id):
 			continue
 		free.sort_custom(func(a,b):return a.pos.distance_to(target.pos)<b.pos.distance_to(target.pos))
 		if assault:
@@ -158,7 +158,7 @@ static func exposure(s,source,target) -> int:
 	var b: Vector2 = target.pos*Vector2(1,2)
 	var length := a.distance_to(b)
 	for tower in s.buildings:
-		if tower.owner==source.owner or s.kind(tower) not in [3,4]:
+		if s.allied(tower.owner,source.owner) or s.kind(tower) not in [3,4]:
 			continue
 		var c: Vector2 = tower.pos*Vector2(1,2)
 		var d := a.direction_to(b).dot(c-a)
@@ -194,9 +194,9 @@ static func use_magic(s,actor: int,incoming: Array,attack: bool):
 					if b.power<s.capacity(b):
 						goals.append({"target":b.id,"pos":b.pos,"score":q.power+18})
 			_:
-				var points: Array = s.squads.filter(func(q):return q.owner!=actor and q.power>0)
+				var points: Array = s.squads.filter(func(q):return not s.allied(q.owner,actor) and q.power>0)
 				if key!="locusts":
-					points+=s.buildings.filter(func(b):return b.owner!=actor and b.owner!=s.NEUTRAL)
+					points+=s.buildings.filter(func(b):return not s.allied(b.owner,actor) and b.owner!=s.NEUTRAL)
 				for point in points:
 					var value := 0.0
 					for foe in points:
@@ -212,3 +212,4 @@ static func use_magic(s,actor: int,incoming: Array,attack: bool):
 				break
 	if candidate:
 		s.command(actor,candidate)
+

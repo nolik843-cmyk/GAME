@@ -83,10 +83,11 @@ static func available(season := "") -> Dictionary:
 			result[id]=index[id].name
 	return result
 
+const ACTIVE = ['parking', 'rail_yard', 'ring', 'cemetery', 'airfield', 'downtown', 'quarter', 'winter_circle', 'winter_rail', 'winter_lake', 'winter_square', 'winter_village', 'winter_graves', 'winter_ski', 'winter_forest', 'winter_christmas']
 static func scan():
 	index.clear()
 	for file in DirAccess.get_files_at("res://maps"):
-		if file.get_extension() != "json":
+		if file.get_basename() not in ACTIVE or file.get_extension() != "json":
 			continue
 		var data := read(file.get_basename())
 		if data.get("city", false):
@@ -96,7 +97,7 @@ static func preferred(path := PREFERENCE) -> String:
 	var config := ConfigFile.new()
 	if config.load(path) == OK:
 		var id = config.get_value("city", "id")
-		if id is String and read(id).get("city", false):
+		if id is String and id in ACTIVE and read(id).get("city", false):
 			return id
 	return DEFAULT
 
@@ -118,3 +119,4 @@ static func random_city(count: int, history: Array) -> String:
 			break
 		pool.erase(id)
 	return pool.pick_random() if pool else ""
+

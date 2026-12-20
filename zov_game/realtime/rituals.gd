@@ -16,7 +16,7 @@ static func allowed(s, actor: int, key: String) -> bool:
 
 static func damage(s, actor: int, p: Vector2, r: Dictionary):
 	for q in s.squads:
-		if q.owner!=actor and q.power>0 and q.pos.distance_to(p)<=r.radius:
+		if not s.allied(q.owner,actor) and q.power>0 and q.pos.distance_to(p)<=r.radius:
 			var loss := mini(q.power,int(r.damage))
 			s.casualties(actor,q.owner,loss)
 			q.power-=loss
@@ -42,7 +42,7 @@ static func cast(s, actor: int, key: String, p: Vector2, target: String) -> bool
 	a.used.append(key)
 	if key in ["acid_rain","vesuvius"]:
 		for b in s.buildings:
-			if b.owner!=actor and b.pos.distance_to(p)<=r.radius:
+			if not s.allied(b.owner,actor) and b.pos.distance_to(p)<=r.radius:
 				var lost := floori(b.power*0.5)
 				s.casualties(actor,b.owner,lost)
 				b.power-=lost
@@ -72,8 +72,9 @@ static func multiplier(s,actor: int,key: String,pos:=Vector2.ZERO) -> float:
 			continue
 		var r: Dictionary = s.rules.rituals[key]
 		if key=="locusts":
-			if fx.actor!=actor and pos.distance_to(fx.pos)<=r.radius:
+			if not s.allied(fx.actor,actor) and pos.distance_to(fx.pos)<=r.radius:
 				return r.factor
 		elif fx.actor==actor:
 			return r.factor
 	return 1.0
+

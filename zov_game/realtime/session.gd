@@ -26,7 +26,30 @@ var elapsed := 0.0
 var result := ""
 var difficulty := 2
 var background: String
+var team_mode := false
+var cpu := []
+var serial := 0
+var winners := []
+var custom := {}
+var scenery := []
 var bots := true
+
+func allied(a:int,b:int) -> bool:
+	return a==b or (team_mode and a<4 and b<4 and a/2==b/2)
+
+func forfeit(i:int):
+	squads=squads.filter(func(q):return q.owner!=i)
+	effects=effects.filter(func(e):return e.actor!=i)
+	for b in buildings:
+		if b.owner==i:
+			b.owner=NEUTRAL
+			b.rank=0
+			b.remaining=0.0
+			b.progress=0.0
+			b.initial=b.power
+			b.base=false
+			b.reload=0.0
+
 var match_id := ""
 var modifiers := {}
 var player_stats := {}
@@ -44,6 +67,11 @@ func start(id: String, faction: int, level: int, rivals := [], upgrades := {}, c
 		rivals = [(faction+1)%3,(faction+2)%3]
 	assert(rivals.size() in [1,2,3] and level in range(5))
 	var city := Maps.read(id)
+	team_mode=options.get("team",false)
+	cpu=options.get("cpu",[])
+	scenery=[]
+	winners=[]
+	serial=0
 	legacy=options.get("legacy",false)
 	pace=options.get("pace",1.0)
 	unlock=options.get("unlock",1)
@@ -67,8 +95,16 @@ func start(id: String, faction: int, level: int, rivals := [], upgrades := {}, c
 	pattern=-1 if legacy else options.get("pattern",-1)
 	var builder := Formation.new()
 	var layout: Array
-	if pattern>=0:
-		Patterns.fill(builder,city,actors.size(),pattern)
+	custom=options.get("custom",{})
+	if custom:
+		scenery=custom.props
+		for row in custom.sites:
+			builder.place(Vector2(row[0],row[1])-builder.CENTER,row[2],row[3])
+			builder.items.back().power=row[4]
+		layout=builder.items
+	elif pattern>=0:
+		if options.get("original",false): Patterns.original(builder,city,actors.size(),pattern)
+		else: Patterns.fill(builder,city,actors.size(),pattern)
 		layout=builder.items
 	else:
 		layout=city.buildings if legacy else builder.build(city,actors.size())
@@ -83,7 +119,7 @@ func start(id: String, faction: int, level: int, rivals := [], upgrades := {}, c
 		if site.owner >= actors.size():
 			site.owner = NEUTRAL
 		site.base = site.id.begins_with("start_")
-		site.rank = 0
+		site.rank = custom.sites[buildings.size()][5] if custom else 0
 		site.remaining = 0.0
 		site.reload = 0.0
 		sites[site.id] = site
@@ -91,7 +127,10 @@ func start(id: String, faction: int, level: int, rivals := [], upgrades := {}, c
 	# Пустой вариант оставляет карту без бонуса. Число фиксируется до сохранения.
 	var eligible := buildings.filter(func(b): return b.owner==NEUTRAL)
 	var pick := randi_range(0,eligible.size())
-	if pick<eligible.size():
+	if custom:
+		for j in buildings.size():
+			if custom.sites[j][6]: buildings[j].bonus=randi_range(10,30)
+	elif pick<eligible.size():
 		eligible[pick].bonus=randi_range(int(rules.neutral.bonus_min),int(rules.neutral.bonus_max))
 
 func stats(actor: int) -> Dictionary:
@@ -130,7 +169,7 @@ func defend(site: Dictionary, dt: float):
 		return
 	var best := radius(site)**2
 	for q in squads:
-		if q.owner==site.owner or q.power<=0:
+		if allied(q.owner,site.owner) or q.power<=0:
 			continue
 		var distance: float = ((q.pos-site.pos)*Vector2(1,2)).length_squared()
 		if distance<=best:
@@ -251,7 +290,8 @@ func command(actor: int, data: Dictionary) -> bool:
 		sent=true
 		s.power -= count
 		actors[actor].sent += count
-		squads.append({"owner":actor,"air":flying(s),"origin":s.pos,"rank":s.rank,"power":count,"pos":s.pos,"target":order.target})
+		serial+=1
+		squads.append({"uid":serial,"owner":actor,"air":flying(s),"origin":s.pos,"rank":s.rank,"power":count,"pos":s.pos,"target":order.target})
 	return sent
 
 func gain(actor: int, amount: float):
@@ -291,7 +331,7 @@ func duel(a: Dictionary, b: Dictionary, field: String):
 
 func arrive(group: Dictionary):
 	var site: Dictionary = sites[group.target]
-	if site.owner != group.owner:
+	if not allied(site.owner,group.owner):
 		var previous: int = site.owner
 		duel(group,site,"defense")
 		if site.owner==NEUTRAL:
@@ -346,7 +386,7 @@ func contacts():
 			if j <= i:
 				continue
 			var b: Dictionary = squads[j]
-			if b.power and a.owner != b.owner and a.pos.distance_squared_to(b.pos) <= limit:
+			if b.power and not allied(a.owner,b.owner) and a.pos.distance_squared_to(b.pos) <= limit:
 				duel(a,b,"attack")
 				flashes.append({"pos":a.pos.lerp(b.pos,0.5),"age":0.0,"art":"fire","kind":"impact",
 					"form":form(a),"other":form(b),"team":a.owner,"enemy":b.owner,"unit":actors[a.owner].type,"foe":actors[b.owner].type})
@@ -374,7 +414,7 @@ func tick(dt: float):
 		if a.place:
 			continue
 		gain(i,rules.energy.per_second*dt)
-		if bots and i > 0 and elapsed >= a.next:
+		if ((bots and i > 0) or i in cpu) and elapsed >= a.next:
 			AI.play(self,i)
 			a.next = elapsed + rules.bot_interval[difficulty]
 	Magic.advance(self,dt)
@@ -407,8 +447,20 @@ func check_result(alive: int):
 		if not actors[i].place and not (alive & (1<<i)):
 			actors[i].place=remaining
 			remaining-=1
-	if remaining<=1:
+	if team_mode:
+		if (alive&3) and (alive&12):
+			return
+		for i in 4:
+			if alive & (3 if i<2 else 12):
+				winners.append(i)
+			actors[i].place=1 if i in winners else 2
+		result="Победа" if 0 in winners else "Поражение"
+	elif remaining<=1:
+		for i in actors.size():
+			if alive & (1<<i):
+				winners.append(i)
 		for a in actors:
 			if not a.place:
 				a.place=1
 		result="Победа" if alive==1 else "Поражение"
+

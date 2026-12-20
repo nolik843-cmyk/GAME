@@ -63,7 +63,19 @@ func battle_preferences():
 	pace_index=clampi(profile.get_stat("pace_index",1),0,SPEEDS.size()-1)
 	spells_on=profile.get_stat("spells_on",true)
 
+var work=preload("res://maps/workshop.gd").new()
+var cursor=preload("res://realtime/cursor.gd").new()
+var diagnostics=false
+var cap=0
+var logged=""
+var history_page=0
+
 func _ready():
+	TranslationServer.set_locale("ru")
+	work.init(self)
+	cursor.init()
+	diagnostics=profile.get_stat("diagnostics",false)
+	cap=profile.get_stat("cap",0)
 	add_child(room)
 	battle_preferences()
 	choose_color(clampi(profile.get_stat("color",0),0,7))
@@ -115,6 +127,7 @@ func trim_cache():
 			textures.erase(key)
 
 func prepare(legacy:=false):
+	work.testing=false
 	next_wing=0.0
 	selected.clear()
 	pressed = ""
@@ -123,6 +136,7 @@ func prepare(legacy:=false):
 	var pattern := -1 if legacy else Session.Patterns.choose(profile,map_id)
 	game.start(map_id,faction,level,rivals,profile.bonuses(),teams,{"legacy":legacy,"pattern":pattern,"pace":SPEEDS[pace_index],"spells":spells_on,"unlock":profile.level(),"opened":profile.opened()})
 	trim_cache()
+	work.terrain()
 	if not legacy:
 		var recent: Array=profile.get_stat("recent",[]).duplicate()
 		recent.append(map_id)
@@ -133,6 +147,14 @@ func prepare(legacy:=false):
 
 func _physics_process(dt):
 	room.poll(dt)
+	if screen=="result" and logged!=game.match_id and not work.testing:
+		logged=game.match_id
+		var rows=profile.get_stat("battle_log",[]).duplicate()
+		var names=[]
+		for i in game.actors.size(): names.append(participant(i)+" · "+game.stats(i).name)
+		rows.push_front([Time.get_datetime_string_from_system(false,true).left(16),cities.get(map_id,map_id),game.result,int(game.elapsed),", ".join(names)])
+		profile.update("battle_log",rows.slice(0,100))
+	if room.reconnecting or room.missing or room.wait_left>0: return
 	if room.phase!="off" and not room.host:
 		if notice_until and Time.get_ticks_msec()>=notice_until:
 			notice_until=0
@@ -159,13 +181,14 @@ func _physics_process(dt):
 			selected = selected.filter(func(id): return game.sites[id].owner == me)
 		if game.result:
 			screen = "result"
+			if room.host: game.result="Победа" if me in game.winners else "Поражение"
 			sound.cue("victory" if game.result=="Победа" else "defeat")
 			if room.host:
 				room.sync(true)
 				room.phase="done"
 				room.quitting=false
 			else:
-				receipt=profile.finish(game)
+				if not work.testing: receipt=profile.finish(game)
 	if room.host:
 		room.sync()
 	if notice_until and Time.get_ticks_msec()>=notice_until:
@@ -195,6 +218,11 @@ func dispatch(target: String):
 func _input(e):
 	if e is InputEventMouseMotion or e is InputEventMouseButton or e is InputEventKey:
 		queue_redraw()
+	if screen=="workshop":
+		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE and not work.file.visible: work.action("exit")
+		else: work.mouse(e)
+		return
+	if room.reconnecting or room.missing or room.wait_left>0: return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F11:
 		action("fullscreen")
 		return
@@ -237,6 +265,14 @@ func _input(e):
 		if screen=="battle" and pressed:
 			brush(pointer,e.position)
 		pointer = e.position
+		var mode=0
+		if screen=="battle":
+			var id=hit(pointer)
+			if ritual: mode=3
+			elif promote_at(pointer): mode=4
+			elif id: mode=1 if game.sites[id].owner==me else 2
+		if buttons.values().any(func(r):return r.has_point(pointer)): mode=4
+		cursor.set_mode(mode)
 	if not e is InputEventMouseButton:
 		return
 	pointer = e.position
@@ -252,6 +288,9 @@ func _input(e):
 				action(key)
 				return
 	if screen != "battle" or room.quitting:
+		return
+	if e.pressed and e.alt_pressed and game.team_mode and room.phase=="battle":
+		room.signal_ally(pointer)
 		return
 	if game.actors[me].place or (game.spells and Rect2(385,630,510,90).has_point(pointer)):
 		if not e.pressed and pressed:
@@ -296,6 +335,24 @@ func cancel():
 
 func action(key: String):
 	queue_redraw()
+	if key=="workshop":
+		work.open()
+		return
+	if key=="history_next":
+		history_page+=1
+		return
+	if key=="history_prev":
+		history_page=maxi(0,history_page-1)
+		return
+	if key=="diagnostics":
+		diagnostics=not diagnostics
+		profile.update("diagnostics",diagnostics)
+		return
+	if key=="cap":
+		cap=(cap+1)%5
+		profile.update("cap",cap)
+		apply_options()
+		return
 	if key=="friends":
 		room.open()
 		return
@@ -403,6 +460,35 @@ func _draw():
 		say(notice,640,35,20,GOLD)
 
 func render():
+	render_screen()
+	if screen in ["count","battle"] and diagnostics:
+		panel(Rect2(404,7,472,30))
+		say("Кадры/с %d    Пинг %d мс    Потери %.1f%%"%[Engine.get_frames_per_second(),room.ping,room.loss],640,22,16,MINT)
+	if room.reconnecting or room.wait_left>0 or room.missing:
+		panel(Rect2(292,283,696,145))
+		say("Восстановление соединения",640,325,27,GOLD)
+		say("Автоматическая пауза   •   %d с"%ceili(room.wait_left),640,382,23,MINT)
+
+func render_screen():
+	if screen=="workshop":
+		buttons.clear()
+		work.draw()
+		return
+	if screen=="history":
+		buttons.clear()
+		box(Rect2(0,0,1280,720),Color("081522"))
+		say("ИСТОРИЯ СРАЖЕНИЙ",640,57,30,GOLD)
+		var rows=profile.get_stat("battle_log",[])
+		if not rows: say("Завершённых боёв пока нет",640,330)
+		for i in mini(6,rows.size()-history_page*6):
+			var a=rows[i+history_page*6]
+			panel(Rect2(70,105+i*84,1140,73))
+			say("%s    •    %s    •    %02d:%02d    •    %s"%[a[0],a[1],a[3]/60,a[3]%60,a[2]],640,126+i*84,19,GOLD)
+			say(a[4],640,156+i*84,16,MINT)
+		if history_page: button("history_prev","Раньше в списке",140,635,260)
+		if rows.size()>6*(history_page+1): button("history_next","Далее",880,635,260)
+		button("menu","В меню",510,635,260)
+		return
 	buttons.clear()
 	if screen in ["battle","count","pause","result"]:
 		field()
@@ -454,12 +540,12 @@ func menu():
 		button("f_%d"%i,game.rules.factions[i].name,98+i*188,564,175,54,i==faction)
 	say("ЗОМБИ   •   ОБОРОТНИ   •   ВАМПИРЫ",944,171,21,GOLD)
 	button("quit","Выход",1077,122,155,38)
-	var entries := {"prep":"Играть","top":"Топ 100","friends":"Игра с друзьями","skills":"Навыки","store":"Магазин","rituals":"Допы","settings":"Настройки"}
+	var entries := {"prep":"Играть","top":"Топ 100","friends":"Игра с друзьями","skills":"Навыки","store":"Магазин","rituals":"Допы","settings":"Настройки","workshop":"Редактор карт","history":"История боёв"}
 	if FileAccess.file_exists(checkpoint_path):
 		button("load_battle","Загрузить бой   ·   Ctrl+L",756,646,377,43)
 	var j := 0
 	for k in entries:
-		button(k,entries[k],756,211+j*62,377,48,j==0)
+		button(k,entries[k],756,200+j*49,377,43,j==0)
 		j += 1
 
 func random_setup():
@@ -522,8 +608,8 @@ func info():
 			button("music","Музыка   •   %d%%"%music_volume,275,302,350,48)
 			button("sounds","Звуки   •   %d%%"%effect_volume,655,302,350,48)
 			button("paths","Стрелки в пути   •   "+toggle(paths),275,369,350,48,paths)
-			say("F11   •   Полный экран",830,393,18,MUTED)
-			say("Нажми на параметр для смены значения",640,453,17,GOLD)
+			button("diagnostics","Показатели   •   "+toggle(diagnostics),655,369,350,48,diagnostics)
+			button("cap","Лимит кадров   •   "+["Авто","30","60","120","144"][cap],465,431,350,43)
 			say("ЛКМ — приказ     Shift — группа     ПКМ — отмена     Esc — пауза",640,493,17)
 		"rituals":
 			var keys := spell_list()
@@ -641,7 +727,7 @@ func building(s: Dictionary):
 	var tex := path if race==3 else tinted(path,COLORS[s.owner])
 	var center: Vector2 = s.pos+Vector2(0,10-size.y/2)
 	art(tex,center,size.y)
-	if race!=3:
+	if race!=3 and quality>0:
 		var pulse := 0.48+0.29*sin(game.elapsed*2.4+s.pos.x*0.11)
 		art(tex+".glow.png",center,size.y,false,pulse)
 		for fx in game.effects:
@@ -653,6 +739,7 @@ func building(s: Dictionary):
 	if s.bonus>0:
 		var y: float = maxf(20,s.pos.y-size.y-6)
 		say("?",s.pos.x,y,31+roundi(2*sin(game.elapsed*4)),GOLD)
+	if game.team_mode and s.owner==(me^1): say("◆",s.pos.x+34,s.pos.y+13,14,COLORS[s.owner])
 	if s.rank:
 		say(["","I","II","III"][s.rank],s.pos.x-32,s.pos.y+12,13,GOLD)
 	if s.remaining>0:
@@ -665,6 +752,7 @@ func building(s: Dictionary):
 
 func field():
 	art(game.background,CENTER,720,false,1,1280)
+	work.tiles()
 	for site in game.buildings:
 		if game.kind(site) in [3,4]:
 			electric_field(site.pos,game.radius(site),COLORS[site.owner],game.elapsed)
@@ -760,9 +848,15 @@ func hud():
 	if room.phase!="off":
 		button("lan_confirm","Выйти",1159,12,107,36)
 		say("Вы",217,26,16,COLORS[me])
+		if game.team_mode:
+			var ally=me^1
+			say("Союзник • "+participant(ally),302,48,15,COLORS[ally])
+			if room.marker_until>room.clock:
+				mark(room.marker,COLORS[ally])
+				say("Сюда!",room.marker.x,room.marker.y-40,19,GOLD)
 		if room.quitting:
 			panel(Rect2(338,263,604,183))
-			say("Выход завершит бой для всех участников",640,311,22,GOLD)
+			say("После выхода вы потеряете свои здания",640,311,22,GOLD)
 			button("lan_confirm","Остаться",380,358,245,52,true)
 			button("lan_exit","Завершить бой",655,358,245,52)
 			return
@@ -778,7 +872,7 @@ func hud():
 		if not rule.radius:
 			say(Spells[fx.key]+" • %d с"%ceili(rule.duration-fx.age),640+290*(int(fx.key=="rage")-0.5),16+20*fx.actor,14,COLORS[fx.actor])
 	if a.place:
-		say("Выбыли   •   Место %d   •   Наблюдение"%a.place,640,675,19,GOLD)
+		say("Наблюдение за командой" if game.team_mode else "Выбыли   •   Место %d   •   Наблюдение"%a.place,640,675,19,GOLD)
 		return
 	if ritual:
 		var radius: float = game.rules.rituals[ritual].radius
@@ -819,14 +913,16 @@ func overlay():
 	if screen == "count":
 		say("Бой начинается" if countdown>3 else str(ceili(countdown)),640,354,44 if countdown>3 else 92,GOLD)
 		say(cities[map_id],640,250,27,GOLD)
-		if game.pattern>=0:
+		if game.custom: say(game.custom.name,640,291,19,MINT)
+		elif game.pattern>=0:
 			say("Расстановка · "+Session.Patterns.NAMES[game.pattern],640,291,19,MINT)
 		say("Выбери своё здание и цель   •   Shift для группы   •   ПКМ для отмены",640,448,19)
 	elif screen == "pause":
 		panel(Rect2(417,157,446,406))
 		say("Пауза",640,203,32,GOLD)
 		button("battle","Продолжить",463,251,354,48,true)
-		button("save_battle","Сохранить бой   ·   Ctrl+S",463,313,354,43)
+		if work.testing: button("workshop","В редактор",463,313,354,43)
+		else: button("save_battle","Сохранить бой   ·   Ctrl+S",463,313,354,43)
 		button("load_battle","Загрузить бой   ·   Ctrl+L",463,370,354,43)
 		button("settings","Настройки",463,427,354,43)
 		button("menu","Выйти в меню",463,484,354,43)
@@ -842,15 +938,22 @@ func overlay():
 			var a = game.actors[i]
 			var row := [a.place,(participant(i) if room.phase!="off" else ("Бот %d · "%i if i else "Вы · ")+game.stats(i).name),a.grown,a.killed,a.lost,a.captures,a.improved,a.used.size(),a.spent]
 			for j in columns.size():
-				say(row[j],columns[j],293+46*(a.place-1),17,COLORS[i])
+				say(row[j],columns[j],293+46*(i if game.team_mode else a.place-1),17,COLORS[i])
 		for i in game.actors.size():
 			var a = game.actors[i]
-			if Rect2(70,272+46*(a.place-1),1130,42).has_point(pointer):
+			if Rect2(70,272+46*(i if game.team_mode else a.place-1),1130,42).has_point(pointer):
 				var names: Array = a.used.map(func(k): return Spells[k])
 				say(("Допы не применялись" if not names else ", ".join(names))+"   •   Энергии потрачено %d"%a.spent,640,462,15,COLORS[i])
 		if room.phase=="done":
-			say("Дружеская игра   •   Рейтинг не изменён",640,493,18,GOLD)
-			button("lan_exit","В меню",470,527,340,46,true)
+			var scores=[]
+			for m in room.members: scores.append("%s %d/%d"%[m.name,m.wins,m.played-m.wins])
+			say("Победы / поражения     "+ "    •    ".join(scores),640,493,17,GOLD)
+			button("lan_exit","В меню",135,527,260)
+			button("lan_back","В комнату",426,527,260)
+			button("lan_again","Реванш  •  %d из %d"%[room.members.filter(func(m):return m.again or m.bot).size(),room.members.size()],723,527,390,46,room.members[me].again)
+			return
+		if work.testing:
+			button("workshop","Назад в редактор",470,527,340)
 			return
 		if receipt.has("error"):
 			say(receipt.error,640,493,18,GOLD)
@@ -863,6 +966,7 @@ func overlay():
 		button("menu","В меню",270,527,343)
 
 func checkpoint(save: bool):
+	if save and work.testing: return
 	if save:
 		notice = "Бой сохранён" if Checkpoint.save(game,map_id,checkpoint_path) else "Не удалось сохранить бой"
 	else:
@@ -872,6 +976,8 @@ func checkpoint(save: bool):
 		else:
 			restored_match=true
 			game = slot.session
+			work.testing=not game.custom.is_empty()
+			if not cities.has(slot.id): cities[slot.id]=Maps.read(slot.id).name
 			game.cue_requested.connect(sound.cue)
 			next_wing=0.0
 			trim_cache()
@@ -881,6 +987,8 @@ func checkpoint(save: bool):
 				COLORS[i]=PALETTE[teams[i]]
 			battle_preferences()
 			map_id = slot.id
+			backgrounds[map_id]=game.background
+			work.terrain()
 			level = game.difficulty
 			rivals = game.actors.slice(1).map(func(a): return a.type)
 			faction = game.actors[0].type
@@ -981,7 +1089,7 @@ func toggle(value: bool) -> String:
 
 func apply_options():
 	sound.mix(music_volume,effect_volume)
-	Engine.max_fps=[30,60,120][quality]
+	Engine.max_fps=[[30,60,120][quality],30,60,120,144][cap]
 	if DisplayServer.get_name()!="headless":
 		var window := get_window()
 		var mode := Window.MODE_FULLSCREEN if fullscreen else Window.MODE_WINDOWED
@@ -1035,3 +1143,4 @@ func close_game():
 	sound.shutdown()
 	await get_tree().create_timer(0.15).timeout
 	get_tree().quit()
+
